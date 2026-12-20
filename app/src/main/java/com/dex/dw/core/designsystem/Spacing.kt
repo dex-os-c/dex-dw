@@ -14,7 +14,7 @@ data class DexSpacingTokens(
     val lg: Dp = 20.dp,
     val xl: Dp = 24.dp,
     val xxl: Dp = 32.dp,
-    val cardRadius: Dp = 20.dp,
+    val cardRadius: Dp = 28.dp,
     val chipRadius: Dp = 100.dp,
     val borderWidth: Dp = 0.dp
 )

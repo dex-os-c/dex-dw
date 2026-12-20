@@ -37,6 +37,8 @@ import androidx.lifecycle.lifecycleScope
 import com.dex.dw.DexApplication
 import com.dex.dw.core.designsystem.DexGroupedSurface
 import com.dex.dw.core.designsystem.DexStatusChip
+import com.dex.dw.core.designsystem.DexMascot
+import com.dex.dw.core.designsystem.DexPose
 import com.dex.dw.core.designsystem.DexTheme
 import com.dex.dw.core.designsystem.StatusTone
 import com.dex.dw.data.local.DexUserPreferences
@@ -97,12 +99,7 @@ class AppBlockedActivity : ComponentActivity() {
                                     .padding(DexTheme.spacing.lg),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Block,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(28.dp)
-                                )
+                                DexMascot(pose = DexPose.ANGRY, size = 128.dp, floating = true)
                                 Spacer(modifier = Modifier.height(DexTheme.spacing.sm))
                                 Text(
                                     text = appName,

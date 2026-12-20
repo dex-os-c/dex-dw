@@ -59,6 +59,8 @@ import com.dex.dw.core.designsystem.DexMetricColumn
 import com.dex.dw.core.designsystem.DexRing
 import com.dex.dw.core.designsystem.DexSectionHeader
 import com.dex.dw.core.designsystem.DexStatusChip
+import com.dex.dw.core.designsystem.DexPose
+import com.dex.dw.core.designsystem.DexScreenHero
 import com.dex.dw.core.designsystem.DexTheme
 import com.dex.dw.core.designsystem.StatusTone
 import com.dex.dw.core.util.Formatters
@@ -102,6 +104,13 @@ fun FocusScreen(viewModel: FocusViewModel) {
         contentPadding = PaddingValues(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
     ) {
+        item {
+            DexScreenHero(
+                eyebrow = "Focus sessions",
+                title = "Stay in the zone",
+                pose = DexPose.THINK_SIT
+            )
+        }
         item {
             DexEnterItem(index = 0) {
                 val active = state.activeSession

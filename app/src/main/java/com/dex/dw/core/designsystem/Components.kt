@@ -73,11 +73,19 @@ enum class StatusTone {
 @Composable
 private fun toneForeground(tone: StatusTone): Color = when (tone) {
     StatusTone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
-    StatusTone.PRIMARY -> MaterialTheme.colorScheme.primary
+    StatusTone.PRIMARY -> DexTheme.semantic.accent
     StatusTone.SUCCESS -> DexTheme.semantic.success
     StatusTone.WARNING -> DexTheme.semantic.warning
     StatusTone.DANGER -> DexTheme.semantic.danger
     StatusTone.INFO -> DexTheme.semantic.info
+}
+
+/** Bright fill used for rings and bars (the reference design's sky blue for PRIMARY). */
+@Composable
+private fun toneFill(tone: StatusTone): Color = when (tone) {
+    StatusTone.NEUTRAL -> MaterialTheme.colorScheme.secondary
+    StatusTone.PRIMARY -> DexTheme.semantic.chartPrimary
+    else -> toneForeground(tone)
 }
 
 @Composable
@@ -231,6 +239,68 @@ fun DexHairlineDivider(modifier: Modifier = Modifier) {
     )
 }
 
+/** Top-of-screen header: white translucent pill with a title, matching the reference `.dc` chip. */
+@Composable
+fun DexPill(
+    text: String,
+    modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null
+) {
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = Color.White.copy(alpha = 0.45f)
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (leading != null) leading()
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/** Screen intro: big heading on the left, Dex floating on the right, as in the reference Home hero. */
+@Composable
+fun DexScreenHero(
+    title: String,
+    pose: DexPose,
+    modifier: Modifier = Modifier,
+    eyebrow: String? = null,
+    mascotSize: Dp = 128.dp
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            if (eyebrow != null) {
+                Text(
+                    text = eyebrow,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+        }
+        DexMascot(pose = pose, size = mascotSize, floating = true)
+    }
+}
+
 @Composable
 fun DexSectionHeader(
     title: String,
@@ -335,7 +405,7 @@ fun DexProgressBar(
 ) {
     val clamped = progress.coerceIn(0f, 1f)
     val animated = rememberEnteringProgress(clamped, durationMillis = 800)
-    val fill = if (tone == StatusTone.NEUTRAL) MaterialTheme.colorScheme.secondary else toneForeground(tone)
+    val fill = toneFill(tone)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -369,7 +439,7 @@ fun DexRing(
     val clamped = progress.coerceIn(0f, 1f)
     val animated = rememberEnteringProgress(clamped, durationMillis = 1100)
     val track = DexTheme.semantic.chartTrack
-    val fill = if (tone == StatusTone.NEUTRAL) MaterialTheme.colorScheme.secondary else toneForeground(tone)
+    val fill = toneFill(tone)
     Box(
         modifier = modifier
             .size(ringSize)
@@ -416,7 +486,8 @@ fun DexEmptyState(
     description: String,
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
-    onActionClick: (() -> Unit)? = null
+    onActionClick: (() -> Unit)? = null,
+    pose: DexPose = DexPose.SLEEPY
 ) {
     DexGroupedSurface(modifier = modifier) {
         Column(
@@ -425,20 +496,7 @@ fun DexEmptyState(
                 .padding(horizontal = DexTheme.spacing.lg, vertical = DexTheme.spacing.xl),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+            DexMascot(pose = pose, size = 96.dp, floating = true)
             Spacer(modifier = Modifier.height(DexTheme.spacing.sm))
             Text(
                 text = title,

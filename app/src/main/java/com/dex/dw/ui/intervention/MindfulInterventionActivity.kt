@@ -44,6 +44,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.dex.dw.DexApplication
 import com.dex.dw.core.designsystem.DexGroupedSurface
+import com.dex.dw.core.designsystem.DexMascot
+import com.dex.dw.core.designsystem.DexPose
 import com.dex.dw.core.designsystem.DexTheme
 import com.dex.dw.core.util.Formatters
 import com.dex.dw.data.local.DexUserPreferences
@@ -226,7 +228,7 @@ private fun MindfulInterventionScreen(
         animationSpec = tween(durationMillis = 850),
         label = "breathRing"
     )
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = DexTheme.semantic.chartPrimary
     val track = MaterialTheme.colorScheme.outlineVariant
 
     Column(
@@ -238,6 +240,8 @@ private fun MindfulInterventionScreen(
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            DexMascot(pose = DexPose.THINKING, size = 110.dp, floating = true)
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = "Pause before opening",
                 style = MaterialTheme.typography.titleMedium,

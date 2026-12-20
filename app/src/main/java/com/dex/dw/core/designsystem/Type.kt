@@ -11,40 +11,40 @@ private val Sans = FontFamily.SansSerif
 val DexTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = Sans,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         fontSize = 40.sp,
-        lineHeight = 46.sp,
-        letterSpacing = (-1.2).sp,
+        lineHeight = 44.sp,
+        letterSpacing = (-1.5).sp,
         fontFeatureSettings = "tnum"
     ),
     headlineLarge = TextStyle(
         fontFamily = Sans,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.4).sp
+        fontWeight = FontWeight.Bold,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-1.2).sp
     ),
     headlineMedium = TextStyle(
         fontFamily = Sans,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
         lineHeight = 26.sp,
-        letterSpacing = (-0.3).sp,
+        letterSpacing = (-0.6).sp,
         fontFeatureSettings = "tnum"
     ),
     titleLarge = TextStyle(
         fontFamily = Sans,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 19.sp,
+        lineHeight = 24.sp,
         letterSpacing = (-0.3).sp
     ),
     titleMedium = TextStyle(
         fontFamily = Sans,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        letterSpacing = (-0.1).sp
+        fontSize = 16.sp,
+        lineHeight = 21.sp,
+        letterSpacing = (-0.2).sp
     ),
     bodyLarge = TextStyle(
         fontFamily = Sans,

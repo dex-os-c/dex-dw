@@ -51,6 +51,8 @@ import com.dex.dw.core.designsystem.DexMetricColumn
 import com.dex.dw.core.designsystem.DexProgressBar
 import com.dex.dw.core.designsystem.DexSectionHeader
 import com.dex.dw.core.designsystem.DexStatusChip
+import com.dex.dw.core.designsystem.DexPose
+import com.dex.dw.core.designsystem.DexScreenHero
 import com.dex.dw.core.designsystem.DexTheme
 import com.dex.dw.core.designsystem.StatusTone
 import com.dex.dw.core.util.Formatters
@@ -80,6 +82,13 @@ fun InsightsScreen(viewModel: InsightsViewModel) {
         contentPadding = PaddingValues(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
     ) {
+        item {
+            DexScreenHero(
+                eyebrow = "Insights",
+                title = "Your Time Detoxed",
+                pose = DexPose.HAPPY
+            )
+        }
         item {
             DexEnterItem(index = 0) {
                 Row(

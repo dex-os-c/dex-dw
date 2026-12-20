@@ -52,6 +52,8 @@ import com.dex.dw.core.designsystem.DexHairlineDivider
 import com.dex.dw.core.designsystem.DexPermissionBanner
 import com.dex.dw.core.designsystem.DexSectionHeader
 import com.dex.dw.core.designsystem.DexStatusChip
+import com.dex.dw.core.designsystem.DexPose
+import com.dex.dw.core.designsystem.DexScreenHero
 import com.dex.dw.core.designsystem.DexTheme
 import com.dex.dw.core.designsystem.StatusTone
 import com.dex.dw.core.designsystem.ThemeMode
@@ -113,6 +115,13 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
         contentPadding = PaddingValues(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
     ) {
+        item {
+            DexScreenHero(
+                eyebrow = "Your detox buddy",
+                title = "Mr. Dex",
+                pose = DexPose.WAVE
+            )
+        }
         state.statusMessage?.let { msg ->
             item {
                 DexGroupedSurface {

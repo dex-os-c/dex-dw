@@ -55,6 +55,8 @@ import com.dex.dw.core.designsystem.DexMetricColumn
 import com.dex.dw.core.designsystem.DexProgressBar
 import com.dex.dw.core.designsystem.DexSectionHeader
 import com.dex.dw.core.designsystem.DexStatusChip
+import com.dex.dw.core.designsystem.DexPose
+import com.dex.dw.core.designsystem.DexScreenHero
 import com.dex.dw.core.designsystem.DexTheme
 import com.dex.dw.core.designsystem.StatusTone
 import com.dex.dw.core.util.Formatters
@@ -85,6 +87,13 @@ fun ChallengesScreen(viewModel: ChallengesViewModel) {
         contentPadding = PaddingValues(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
     ) {
+        item {
+            DexScreenHero(
+                eyebrow = "Challenges",
+                title = "Level up with Dex",
+                pose = DexPose.EXCITED
+            )
+        }
         state.gamification?.let { gamif ->
             item {
                 DexGroupedSurface {

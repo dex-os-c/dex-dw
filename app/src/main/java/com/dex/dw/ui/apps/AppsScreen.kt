@@ -68,6 +68,8 @@ import com.dex.dw.core.designsystem.DexEnterItem
 import com.dex.dw.core.designsystem.DexGroupedSurface
 import com.dex.dw.core.designsystem.DexHairlineDivider
 import com.dex.dw.core.designsystem.DexPermissionBanner
+import com.dex.dw.core.designsystem.DexPose
+import com.dex.dw.core.designsystem.DexScreenHero
 import com.dex.dw.core.designsystem.DexTheme
 import com.dex.dw.core.designsystem.StatusTone
 import com.dex.dw.core.util.Formatters
@@ -101,6 +103,13 @@ fun AppsScreen(viewModel: AppsViewModel) {
         contentPadding = PaddingValues(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)
     ) {
+        item {
+            DexScreenHero(
+                eyebrow = "Keep your bad habits in check",
+                title = "Control Your Scroll, Not Algorithms",
+                pose = DexPose.WALK2
+            )
+        }
         if (!state.accessibilityEnabled) {
             item {
                 val sideloaded = viewModel.isSideloadedInstall()
