@@ -29,6 +29,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,7 +42,9 @@ import com.dex.dw.core.designsystem.DexGroupedSurface
 import com.dex.dw.core.designsystem.DexHairlineDivider
 import com.dex.dw.core.designsystem.DexMetricColumn
 import com.dex.dw.core.designsystem.DexPermissionBanner
-import com.dex.dw.core.designsystem.DexProgressBar
+import com.dex.dw.core.designsystem.DexRing
+import com.dex.dw.core.designsystem.dexEnter
+import com.dex.dw.core.designsystem.rememberAnimatedLong
 import com.dex.dw.core.designsystem.DexSectionHeader
 import com.dex.dw.core.designsystem.DexStatusChip
 import com.dex.dw.core.designsystem.DexTheme
@@ -134,8 +137,15 @@ fun HomeScreen(
                 else -> StatusTone.PRIMARY
             }
 
-            DexGroupedSurface {
-                Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
+            val animatedSpent = rememberAnimatedLong(if (today.hasUsagePermission) spentMs else 0L)
+
+            DexGroupedSurface(modifier = Modifier.dexEnter(0)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(DexTheme.spacing.md),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -143,12 +153,12 @@ fun HomeScreen(
                     ) {
                         Text(
                             text = "Screen time today",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         IconButton(
                             onClick = { viewModel.refresh() },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Refresh,
@@ -159,55 +169,51 @@ fun HomeScreen(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = if (today.hasUsagePermission) Formatters.formatDuration(spentMs) else "—",
-                            style = MaterialTheme.typography.displayLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        DexStatusChip(
-                            text = when {
-                                !today.hasUsagePermission -> "Permission needed"
-                                overBudget -> "${Formatters.formatDuration(spentMs - goalMs)} over"
-                                else -> "${Formatters.formatDuration(remainingMs)} left"
-                            },
-                            tone = budgetTone
-                        )
-                    }
-
                     Spacer(modifier = Modifier.height(DexTheme.spacing.sm))
 
-                    DexProgressBar(
+                    DexRing(
                         progress = if (today.hasUsagePermission) progress else 0f,
+                        tone = budgetTone
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = if (today.hasUsagePermission) Formatters.formatDuration(animatedSpent) else "—",
+                                style = MaterialTheme.typography.displayLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "of ${Formatters.formatMinutes(today.dailyGoalMinutes)} goal",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(DexTheme.spacing.md))
+
+                    DexStatusChip(
+                        text = when {
+                            !today.hasUsagePermission -> "Permission needed"
+                            overBudget -> "${Formatters.formatDuration(spentMs - goalMs)} over goal"
+                            else -> "${Formatters.formatDuration(remainingMs)} left today"
+                        },
                         tone = budgetTone
                     )
 
-                    Spacer(modifier = Modifier.height(DexTheme.spacing.xs))
+                    Spacer(modifier = Modifier.height(DexTheme.spacing.sm))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Goal ${Formatters.formatMinutes(today.dailyGoalMinutes)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        val pickupText = when (val p = today.pickupCount) {
-                            is MetricValue.Available -> "${p.value} pickups"
-                            is MetricValue.Unavailable -> "Pickups unavailable"
-                            MetricValue.PermissionRequired -> "Pickups locked"
-                        }
-                        Text(
-                            text = pickupText,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    val pickupText = when (val p = today.pickupCount) {
+                        is MetricValue.Available -> "${p.value} pickups"
+                        is MetricValue.Unavailable -> "Pickups unavailable"
+                        MetricValue.PermissionRequired -> "Pickups locked"
                     }
+                    Text(
+                        text = pickupText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 DexHairlineDivider()
@@ -254,7 +260,7 @@ fun HomeScreen(
 
         // Guard Status Row
         item {
-            DexGroupedSurface {
+            DexGroupedSurface(modifier = Modifier.dexEnter(1)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -309,6 +315,7 @@ fun HomeScreen(
         // Most-used apps (single grouped list with hairline dividers)
         item {
             DexSectionHeader(
+                modifier = Modifier.dexEnter(2),
                 title = "Most used today",
                 actionLabel = "All apps",
                 onActionClick = onNavigateToApps
@@ -335,7 +342,7 @@ fun HomeScreen(
             }
         } else {
             item {
-                DexGroupedSurface {
+                DexGroupedSurface(modifier = Modifier.dexEnter(3)) {
                     state.topApps.forEachIndexed { index, app ->
                         Row(
                             modifier = Modifier
@@ -382,7 +389,7 @@ fun HomeScreen(
                             )
                         }
                         if (index < state.topApps.lastIndex) {
-                            DexHairlineDivider(modifier = Modifier.padding(start = 60.dp))
+                            DexHairlineDivider(modifier = Modifier.padding(start = 64.dp))
                         }
                     }
                 }

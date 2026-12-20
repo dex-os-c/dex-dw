@@ -4,6 +4,17 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -24,6 +35,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,7 +45,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.dex.dw.core.designsystem.DexHairlineDivider
 import com.dex.dw.core.designsystem.DexTheme
 import com.dex.dw.data.local.DexUserPreferences
 import com.dex.dw.ui.DexViewModelFactory
@@ -97,11 +108,17 @@ fun DexAppScaffold(factory: DexViewModelFactory) {
             Column {
                 TopAppBar(
                     title = {
-                        Text(
-                            text = if (currentDest == DexDestination.HOME) "Dex DW" else currentDest.label,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
+                        Crossfade(
+                            targetState = if (currentDest == DexDestination.HOME) "Dex DW" else currentDest.label,
+                            animationSpec = tween(220),
+                            label = "topBarTitle"
+                        ) { titleText ->
+                            Text(
+                                text = titleText,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
                     },
                     navigationIcon = {
                         if (isSettings) {
@@ -128,13 +145,11 @@ fun DexAppScaffold(factory: DexViewModelFactory) {
                         containerColor = MaterialTheme.colorScheme.background
                     )
                 )
-                DexHairlineDivider()
             }
         },
         bottomBar = {
             if (!isSettings) {
                 Column {
-                    DexHairlineDivider()
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surface,
                         tonalElevation = 0.dp
@@ -145,9 +160,21 @@ fun DexAppScaffold(factory: DexViewModelFactory) {
                                 selected = selected,
                                 onClick = { navigateTo(dest) },
                                 icon = {
+                                    val iconScale by animateFloatAsState(
+                                        targetValue = if (selected) 1.12f else 1f,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = Spring.StiffnessMedium
+                                        ),
+                                        label = "navIconScale"
+                                    )
                                     Icon(
                                         imageVector = dest.icon,
-                                        contentDescription = dest.label
+                                        contentDescription = dest.label,
+                                        modifier = Modifier.graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        }
                                     )
                                 },
                                 label = {
@@ -175,7 +202,22 @@ fun DexAppScaffold(factory: DexViewModelFactory) {
         NavHost(
             navController = navController,
             startDestination = DexDestination.HOME.route,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier.padding(innerPadding),
+            enterTransition = {
+                if (targetState.destination.route == DexDestination.SETTINGS.route) {
+                    slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it / 5 } +
+                        fadeIn(tween(260))
+                } else {
+                    fadeIn(tween(280, delayMillis = 70)) +
+                        slideInVertically(tween(340, easing = FastOutSlowInEasing)) { it / 28 }
+                }
+            },
+            exitTransition = { fadeOut(tween(120)) },
+            popEnterTransition = { fadeIn(tween(260, delayMillis = 60)) },
+            popExitTransition = {
+                slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 5 } +
+                    fadeOut(tween(220))
+            }
         ) {
             composable(DexDestination.HOME.route) {
                 val vm: HomeViewModel = viewModel(factory = factory)
