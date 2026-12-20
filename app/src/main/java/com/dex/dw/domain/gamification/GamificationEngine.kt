@@ -4,6 +4,7 @@ import com.dex.dw.data.local.entity.AchievementEntity
 import com.dex.dw.data.local.entity.DailyDeviceStatsEntity
 import com.dex.dw.domain.model.MetricValue
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 data class LevelProgress(
     val level: Int,
@@ -166,7 +167,7 @@ object DisciplineScoreCalculator {
             return MetricValue.Unavailable("Insufficient verified activity")
         }
 
-        val normalized = ((weightedSum / totalWeight) * 100.0).toInt().coerceIn(0, 100)
+        val normalized = ((weightedSum / totalWeight) * 100.0).roundToInt().coerceIn(0, 100)
         return MetricValue.Available(normalized)
     }
 }

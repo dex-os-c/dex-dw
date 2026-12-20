@@ -33,6 +33,12 @@ class DexMonitorService : AccessibilityService() {
     @Volatile
     private var lastLaunchedInterventionAt: Long = 0L
 
+    @Volatile
+    private var lastLaunchedBlockPkg: String = ""
+
+    @Volatile
+    private var lastLaunchedBlockAt: Long = 0L
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
@@ -52,14 +58,19 @@ class DexMonitorService : AccessibilityService() {
         lastHandledTimestamp = now
 
         serviceScope.launch {
-            // Sync today's usage briefly if stale by > 45s so daily/weekly limits stay accurate
-            container.usageRepository.syncRecentDays(daysBack = 1, nowMillis = now)
+            container.usageRepository.syncTodayIfStale(minIntervalMs = 45_000L, nowMillis = now)
 
             val decision = container.rulesRepository.evaluateForegroundApp(pkg, nowMillis = now)
             when (decision) {
                 ForegroundDecision.Allow -> Unit
 
                 is ForegroundDecision.Block -> {
+                    if (pkg == lastLaunchedBlockPkg && now - lastLaunchedBlockAt < 1_500L) {
+                        return@launch
+                    }
+                    lastLaunchedBlockPkg = pkg
+                    lastLaunchedBlockAt = now
+
                     val appName = container.installedAppsProvider.getAppName(pkg)
                     val intent = AppBlockedActivity.createIntent(
                         context = this@DexMonitorService,

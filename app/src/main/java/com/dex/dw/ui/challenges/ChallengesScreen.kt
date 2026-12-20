@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,12 +23,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dex.dw.core.designsystem.DexEmptyState
 import com.dex.dw.core.designsystem.DexGroupedSurface
 import com.dex.dw.core.designsystem.DexHairlineDivider
+import com.dex.dw.core.designsystem.DexMetricColumn
 import com.dex.dw.core.designsystem.DexProgressBar
 import com.dex.dw.core.designsystem.DexSectionHeader
 import com.dex.dw.core.designsystem.DexStatusChip
@@ -58,11 +62,12 @@ import com.dex.dw.domain.challenges.ChallengeRuleType
 import com.dex.dw.domain.model.AppCategory
 import com.dex.dw.domain.model.MetricValue
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChallengesScreen(viewModel: ChallengesViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
-    var showCreateDialog by remember { mutableStateOf(false) }
+    var showCreateSheet by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -79,7 +84,6 @@ fun ChallengesScreen(viewModel: ChallengesViewModel) {
         contentPadding = PaddingValues(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
     ) {
-        // Progression Summary
         state.gamification?.let { gamif ->
             item {
                 DexGroupedSurface {
@@ -126,6 +130,32 @@ fun ChallengesScreen(viewModel: ChallengesViewModel) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    DexHairlineDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(DexTheme.spacing.md),
+                        horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
+                    ) {
+                        DexMetricColumn(
+                            label = "Best focus",
+                            value = "${gamif.personalRecords.longestFocusMinutes}m",
+                            supportingText = "${gamif.personalRecords.totalFocusMinutes}m total",
+                            modifier = Modifier.weight(1f)
+                        )
+                        DexMetricColumn(
+                            label = "Best streak",
+                            value = "${maxOf(gamif.personalRecords.bestDailyStreak, gamif.personalRecords.bestFocusStreak)}d",
+                            supportingText = "Personal best",
+                            modifier = Modifier.weight(1f)
+                        )
+                        DexMetricColumn(
+                            label = "Resists",
+                            value = "${gamif.personalRecords.totalMindfulResists}",
+                            supportingText = "Mindful",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
@@ -134,7 +164,7 @@ fun ChallengesScreen(viewModel: ChallengesViewModel) {
             DexSectionHeader(
                 title = "Active",
                 actionLabel = "Custom",
-                onActionClick = { showCreateDialog = true }
+                onActionClick = { showCreateSheet = true }
             )
         }
 
@@ -198,7 +228,7 @@ fun ChallengesScreen(viewModel: ChallengesViewModel) {
         }
 
         if (state.completedChallenges.isNotEmpty() || state.pastChallenges.isNotEmpty()) {
-            item { DexSectionHeader(title = "History") }
+            item { DexSectionHeader(title = "Challenge history") }
             item {
                 val history = (state.completedChallenges + state.pastChallenges)
                     .sortedByDescending { it.endTimeMillis }
@@ -254,17 +284,49 @@ fun ChallengesScreen(viewModel: ChallengesViewModel) {
                     }
                 }
             }
+
+            if (gamif.recentXp.isNotEmpty()) {
+                item { DexSectionHeader(title = "XP history") }
+                item {
+                    val rows = gamif.recentXp.take(12)
+                    DexGroupedSurface {
+                        rows.forEachIndexed { index, tx ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(tx.description, style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        Formatters.formatTimestamp(tx.timestampMillis),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                DexStatusChip(text = "+${tx.amount} XP", tone = StatusTone.PRIMARY)
+                            }
+                            if (index < rows.lastIndex) DexHairlineDivider()
+                        }
+                    }
+                }
+            }
         }
     }
 
-    if (showCreateDialog) {
-        CreateCustomChallengeDialog(
-            onCreate = { title, ruleType, durationMin, category, capMin ->
-                viewModel.startCustom(title, ruleType, durationMin, category, capMin)
-                showCreateDialog = false
-            },
-            onDismiss = { showCreateDialog = false }
-        )
+    if (showCreateSheet) {
+        ModalBottomSheet(onDismissRequest = { showCreateSheet = false }) {
+            CreateCustomChallengeSheet(
+                onCreate = { title, ruleType, durationMin, category, capMin ->
+                    viewModel.startCustom(title, ruleType, durationMin, category, capMin)
+                    showCreateSheet = false
+                },
+                onDismiss = { showCreateSheet = false }
+            )
+        }
     }
 }
 
@@ -298,6 +360,7 @@ private fun ChallengeRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            Spacer(modifier = Modifier.width(8.dp))
             DexStatusChip(text = challenge.status.lowercase().replaceFirstChar { it.uppercase() }, tone = tone)
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -312,7 +375,8 @@ private fun ChallengeRow(
             Text(
                 text = "${Formatters.formatTimestamp(challenge.startTimeMillis)} – ${Formatters.formatTimestamp(challenge.endTimeMillis)}",
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
             )
             if (onCancel != null) {
                 TextButton(onClick = onCancel) { Text("Cancel") }
@@ -330,7 +394,7 @@ private fun ChallengeRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CreateCustomChallengeDialog(
+private fun CreateCustomChallengeSheet(
     onCreate: (String, ChallengeRuleType, Int, AppCategory?, Int) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -340,74 +404,94 @@ private fun CreateCustomChallengeDialog(
     var ruleType by remember { mutableStateOf(ChallengeRuleType.PHONE_FREE) }
     var selectedCategory by remember { mutableStateOf(AppCategory.SOCIAL) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Custom challenge") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)
-            ) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Title") },
-                    placeholder = { Text("Evening social reset") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        ChallengeRuleType.PHONE_FREE to "Phone-free",
-                        ChallengeRuleType.CATEGORY_DETOX to "Category detox",
-                        ChallengeRuleType.SCREEN_TIME_CAP to "Screen cap"
-                    ).forEach { (type, label) ->
-                        FilterChip(
-                            selected = ruleType == type,
-                            onClick = { ruleType = type },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = durationText,
-                    onValueChange = { durationText = it.filter(Char::isDigit).take(4) },
-                    label = { Text("Duration (minutes)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (ruleType == ChallengeRuleType.CATEGORY_DETOX) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AppCategory.entries.take(6).forEach { cat ->
-                            FilterChip(
-                                selected = selectedCategory == cat,
-                                onClick = { selectedCategory = cat },
-                                label = { Text(cat.displayName) }
-                            )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)
+    ) {
+        Text("Custom challenge", style = MaterialTheme.typography.headlineMedium)
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it },
+            label = { Text("Title") },
+            placeholder = { Text("Evening social reset") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                ChallengeRuleType.PHONE_FREE to "Phone-free",
+                ChallengeRuleType.CATEGORY_DETOX to "Category detox",
+                ChallengeRuleType.SCREEN_TIME_CAP to "Screen cap",
+                ChallengeRuleType.WEEKLY_REDUCTION to "Weekly -15%"
+            ).forEach { (type, label) ->
+                FilterChip(
+                    selected = ruleType == type,
+                    onClick = {
+                        ruleType = type
+                        if (type == ChallengeRuleType.WEEKLY_REDUCTION) {
+                            durationText = (7 * 24 * 60).toString()
                         }
-                    }
-                }
-                if (ruleType == ChallengeRuleType.SCREEN_TIME_CAP) {
-                    OutlinedTextField(
-                        value = capText,
-                        onValueChange = { capText = it.filter(Char::isDigit).take(4) },
-                        label = { Text("Max screen time (min)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    },
+                    label = { Text(label) }
+                )
+            }
+        }
+        if (ruleType != ChallengeRuleType.WEEKLY_REDUCTION) {
+            OutlinedTextField(
+                value = durationText,
+                onValueChange = { durationText = it.filter(Char::isDigit).take(5) },
+                label = { Text("Duration (minutes)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (ruleType == ChallengeRuleType.CATEGORY_DETOX) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AppCategory.entries.forEach { cat ->
+                    FilterChip(
+                        selected = selectedCategory == cat,
+                        onClick = { selectedCategory = cat },
+                        label = { Text(cat.displayName) }
                     )
                 }
             }
-        },
-        confirmButton = {
+        }
+        if (ruleType == ChallengeRuleType.SCREEN_TIME_CAP) {
+            OutlinedTextField(
+                value = capText,
+                onValueChange = { capText = it.filter(Char::isDigit).take(4) },
+                label = { Text("Max screen time (min)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = DexTheme.spacing.sm),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+            Spacer(modifier = Modifier.width(DexTheme.spacing.xs))
             Button(
                 enabled = title.isNotBlank() && (durationText.toIntOrNull() ?: 0) >= 10,
                 onClick = {
+                    val dur = if (ruleType == ChallengeRuleType.WEEKLY_REDUCTION) {
+                        7 * 24 * 60
+                    } else {
+                        (durationText.toIntOrNull() ?: 60).coerceIn(10, 14 * 24 * 60)
+                    }
                     onCreate(
                         title.trim(),
                         ruleType,
-                        (durationText.toIntOrNull() ?: 60).coerceIn(10, 14 * 24 * 60),
+                        dur,
                         if (ruleType == ChallengeRuleType.CATEGORY_DETOX) selectedCategory else null,
                         (capText.toIntOrNull() ?: 120).coerceIn(10, 720)
                     )
@@ -415,9 +499,6 @@ private fun CreateCustomChallengeDialog(
             ) {
                 Text("Start")
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
-    )
+    }
 }

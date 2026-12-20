@@ -13,8 +13,8 @@ import java.time.ZoneId
  * Pure Kotlin reconstructor of foreground app sessions, launch counts, and device pickups
  * from Android UsageEvents stream.
  *
- * Designed to avoid OEM bucket-alignment inaccuracies of queryUsageStats() and to keep
- * session reconstruction deterministically unit-testable.
+ * Tracks active activities per package so internal activity transitions (where Activity B
+ * resumes before Activity A pauses) do not prematurely close or double-count sessions.
  */
 object UsageSessionReconstructor {
 
@@ -30,6 +30,7 @@ object UsageSessionReconstructor {
 
     private const val MIN_SESSION_DURATION_MS = 1_000L
     private const val LAUNCH_DEBOUNCE_MS = 2_000L
+    private const val DEFAULT_ACTIVITY_KEY = "__default__"
 
     fun reconstructDay(
         events: List<RawUsageEvent>,
@@ -55,6 +56,7 @@ object UsageSessionReconstructor {
 
         val sorted = events.sortedBy { it.timestampMillis }
         val openStarts = mutableMapOf<String, Long>()
+        val activeActivities = mutableMapOf<String, MutableSet<String>>()
         val lastCloseTime = mutableMapOf<String, Long>()
         val launchCounts = mutableMapOf<String, Int>()
         val lastUsedByPkg = mutableMapOf<String, Long>()
@@ -65,6 +67,7 @@ object UsageSessionReconstructor {
         var screenInteractiveCount = 0
 
         fun closeSession(pkg: String, closeTime: Long) {
+            activeActivities.remove(pkg)
             val start = openStarts.remove(pkg) ?: return
             val clippedStart = maxOf(start, dayStart)
             val clippedEnd = minOf(closeTime, effectiveEnd)
@@ -78,6 +81,20 @@ object UsageSessionReconstructor {
                 lastUsedByPkg[pkg] = maxOf(lastUsedByPkg[pkg] ?: 0L, clippedEnd)
             }
             lastCloseTime[pkg] = closeTime
+        }
+
+        fun closeActivity(pkg: String, className: String?, closeTime: Long) {
+            val active = activeActivities[pkg] ?: return
+            if (className == null) {
+                closeSession(pkg, closeTime)
+                return
+            }
+            active.remove(className)
+            // Also clear default placeholder if we started without a className.
+            active.remove(DEFAULT_ACTIVITY_KEY)
+            if (active.isEmpty()) {
+                closeSession(pkg, closeTime)
+            }
         }
 
         fun closeAllOpen(closeTime: Long) {
@@ -112,15 +129,18 @@ object UsageSessionReconstructor {
                 EVENT_ACTIVITY_RESUMED -> {
                     val pkg = event.packageName
                     if (pkg in ignoredPackages) {
-                        // Switching into an ignored package (e.g. launcher) closes any prior app if not already paused.
                         val others = openStarts.keys.filter { it != pkg }
                         others.forEach { closeSession(it, ts) }
                         continue
                     }
 
-                    // Close any other package currently tracked as foreground
+                    // Moving into a different package closes any previously open package.
                     val others = openStarts.keys.filter { it != pkg }
                     others.forEach { closeSession(it, ts) }
+
+                    val actKey = event.className ?: DEFAULT_ACTIVITY_KEY
+                    val pkgActs = activeActivities.getOrPut(pkg) { mutableSetOf() }
+                    pkgActs.add(actKey)
 
                     if (!openStarts.containsKey(pkg)) {
                         openStarts[pkg] = ts
@@ -136,14 +156,14 @@ object UsageSessionReconstructor {
                 EVENT_ACTIVITY_PAUSED, EVENT_ACTIVITY_STOPPED -> {
                     val pkg = event.packageName
                     if (pkg !in ignoredPackages) {
-                        closeSession(pkg, ts)
+                        closeActivity(pkg, event.className, ts)
                     }
                 }
             }
         }
 
-        // If an app is still in foreground at effectiveEnd (e.g. user is actively viewing today),
-        // close the segment cleanly at effectiveEnd (unless it looks orphaned across > 6h).
+        // If an app is still in foreground at effectiveEnd, close at effectiveEnd
+        // unless it looks orphaned across > 6h.
         val maxTrailingSessionMs = 6 * 60 * 60 * 1000L
         for ((pkg, start) in openStarts.toMap()) {
             if (effectiveEnd - start <= maxTrailingSessionMs) {

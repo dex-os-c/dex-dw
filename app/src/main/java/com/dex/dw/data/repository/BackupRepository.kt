@@ -297,17 +297,19 @@ class BackupRepository(
                 )
             }
             if (payload.focusSessions.isNotEmpty()) {
+                val restoreNow = System.currentTimeMillis()
                 database.focusDao().insertSessions(
                     payload.focusSessions.map {
+                        val isOrphanedActive = it.status == "RUNNING" || it.status == "PAUSED" || it.status == "BREAK"
                         FocusSessionEntity(
                             profileId = it.profileId,
                             profileName = it.profileName,
                             startedAtMillis = it.startedAtMillis,
-                            endedAtMillis = it.endedAtMillis,
+                            endedAtMillis = if (isOrphanedActive) (it.endedAtMillis ?: restoreNow) else it.endedAtMillis,
                             dateKey = it.dateKey,
                             plannedFocusMillis = it.plannedFocusMillis,
                             completedFocusMillis = it.completedFocusMillis,
-                            status = it.status,
+                            status = if (isOrphanedActive) "CANCELLED" else it.status,
                             xpAwarded = it.xpAwarded
                         )
                     }

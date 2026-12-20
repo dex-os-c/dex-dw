@@ -49,17 +49,32 @@ class UsageStatsReader(
         val queryStart = dayStart - (6 * 60 * 60 * 1000L)
         val events = mutableListOf<RawUsageEvent>()
 
-        val usageEvents = usageStatsManager.queryEvents(queryStart, effectiveEnd)
-        val event = UsageEvents.Event()
-        while (usageEvents.hasNextEvent()) {
-            usageEvents.getNextEvent(event)
-            val pkg = event.packageName ?: continue
-            events += RawUsageEvent(
-                packageName = pkg,
-                className = event.className,
-                eventType = event.eventType,
-                timestampMillis = event.timeStamp
-            )
+        val usageEvents = try {
+            usageStatsManager.queryEvents(queryStart, effectiveEnd)
+        } catch (_: SecurityException) {
+            return@withContext MetricValue.PermissionRequired
+        } catch (t: Throwable) {
+            return@withContext MetricValue.Unavailable("Unable to read UsageEvents: ${t.message ?: "OS error"}")
+        }
+
+        if (usageEvents == null) {
+            return@withContext MetricValue.Unavailable("UsageEvents stream returned null")
+        }
+
+        try {
+            val event = UsageEvents.Event()
+            while (usageEvents.hasNextEvent()) {
+                usageEvents.getNextEvent(event)
+                val pkg = event.packageName ?: continue
+                events += RawUsageEvent(
+                    packageName = pkg,
+                    className = event.className,
+                    eventType = event.eventType,
+                    timestampMillis = event.timeStamp
+                )
+            }
+        } catch (_: SecurityException) {
+            return@withContext MetricValue.PermissionRequired
         }
 
         val ignored = buildSet {

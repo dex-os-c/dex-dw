@@ -9,15 +9,29 @@ import com.dex.dw.data.local.entity.FocusSessionEntity
 import com.dex.dw.data.local.entity.XpTransactionEntity
 import com.dex.dw.domain.gamification.XpPolicy
 import com.dex.dw.domain.model.AppCategory
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class FocusRepository(
     private val focusDao: FocusDao,
     private val gamificationDao: GamificationDao,
     private val preferencesRepository: DexPreferencesRepository
 ) {
+
+    private val currentDateState = MutableStateFlow(LocalDate.now())
+
+    fun refreshCurrentDate(zoneId: ZoneId = ZoneId.systemDefault()) {
+        val nowDate = LocalDate.now(zoneId)
+        if (currentDateState.value != nowDate) {
+            currentDateState.value = nowDate
+        }
+    }
 
     suspend fun ensureBuiltInProfiles() {
         val defaults = listOf(
@@ -75,8 +89,12 @@ class FocusRepository(
     fun observeRecentSessions(limit: Int = 40): Flow<List<FocusSessionEntity>> =
         focusDao.observeRecentSessions(limit)
 
-    fun observeTodayFocusMillis(zoneId: ZoneId = ZoneId.systemDefault()): Flow<Long> =
-        focusDao.observeFocusMillisForDay(Formatters.todayDateKey(zoneId))
+    fun observeTodayFocusMillis(zoneId: ZoneId = ZoneId.systemDefault()): Flow<Long> {
+        refreshCurrentDate(zoneId)
+        return currentDateState.flatMapLatest { today ->
+            focusDao.observeFocusMillisForDay(today.toString())
+        }
+    }
 
     suspend fun getActiveSession(): FocusSessionEntity? = focusDao.getActiveSession()
 
@@ -273,36 +291,58 @@ class FocusRepository(
      * Returns the remaining milliseconds if timer is still running, or 0 if finished/idle.
      */
     suspend fun reconcileAfterRestart(nowMillis: Long = System.currentTimeMillis()): Long {
+        return advanceExpiredPhase(allowAutoBreak = false, nowMillis = nowMillis).remainingMillis
+    }
+
+    data class PhaseAdvanceResult(
+        val remainingMillis: Long,
+        val transitionedEvent: String? = null // FOCUS_TO_BREAK, FOCUS_COMPLETED, BREAK_COMPLETED
+    )
+
+    suspend fun advanceExpiredPhase(
+        allowAutoBreak: Boolean,
+        nowMillis: Long = System.currentTimeMillis()
+    ): PhaseAdvanceResult {
         val prefs = preferencesRepository.snapshot()
         val session = focusDao.getActiveSession()
         if (session == null) {
             if (prefs.activeFocusPhase != "IDLE") {
                 preferencesRepository.clearActiveFocusState()
             }
-            return 0L
+            return PhaseAdvanceResult(0L)
         }
 
         return when (session.status) {
-            "PAUSED" -> prefs.activeFocusPausedRemainingMillis
+            "PAUSED" -> PhaseAdvanceResult(prefs.activeFocusPausedRemainingMillis.coerceAtLeast(0L))
             "RUNNING" -> {
                 val remaining = prefs.activeFocusEndWallMillis - nowMillis
                 if (remaining <= 0L) {
-                    completeFocusPhase(startBreak = false, nowMillis = prefs.activeFocusEndWallMillis.takeIf { it > 0L } ?: nowMillis)
-                    0L
+                    val profile = focusDao.getProfile(session.profileId)
+                    val shouldStartBreak = allowAutoBreak && (profile?.breakMinutes ?: 0) > 0
+                    completeFocusPhase(
+                        startBreak = shouldStartBreak,
+                        nowMillis = prefs.activeFocusEndWallMillis.takeIf { it > 0L } ?: nowMillis
+                    )
+                    if (shouldStartBreak) {
+                        val breakRemaining = (profile?.breakMinutes ?: 5).toLong() * 60_000L
+                        PhaseAdvanceResult(breakRemaining, "FOCUS_TO_BREAK")
+                    } else {
+                        PhaseAdvanceResult(0L, "FOCUS_COMPLETED")
+                    }
                 } else {
-                    remaining
+                    PhaseAdvanceResult(remaining)
                 }
             }
             "BREAK" -> {
                 val remaining = prefs.activeFocusEndWallMillis - nowMillis
                 if (remaining <= 0L) {
                     finishBreakPhase(nowMillis = prefs.activeFocusEndWallMillis.takeIf { it > 0L } ?: nowMillis)
-                    0L
+                    PhaseAdvanceResult(0L, "BREAK_COMPLETED")
                 } else {
-                    remaining
+                    PhaseAdvanceResult(remaining)
                 }
             }
-            else -> 0L
+            else -> PhaseAdvanceResult(0L)
         }
     }
 }

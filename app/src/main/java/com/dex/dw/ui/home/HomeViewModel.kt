@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -65,19 +66,33 @@ class HomeViewModel(
 
     private val isSyncing = MutableStateFlow(false)
     private val permissionStatus = MutableStateFlow(permissionInspector.inspect())
-    private val resolvedTopApps = MutableStateFlow<List<HomeTopAppUi>>(emptyList())
+
+    private val todayOverviewFlow = usageRepository.observeTodayOverview()
+
+    private val topAppsFlow = todayOverviewFlow.map { overview ->
+        overview.topApps.map { entity ->
+            HomeTopAppUi(
+                packageName = entity.packageName,
+                appName = installedAppsProvider.getAppName(entity.packageName),
+                category = AppCategory.fromString(entity.categoryName),
+                foregroundMillis = entity.foregroundMillis,
+                launchCount = entity.launchCount,
+                icon = installedAppsProvider.getAppIcon(entity.packageName)
+            )
+        }
+    }
 
     val uiState: StateFlow<HomeUiState> = combine(
         isSyncing,
         permissionStatus,
-        usageRepository.observeTodayOverview(),
+        todayOverviewFlow,
         focusRepository.observeTodayFocusMillis(),
         focusRepository.observeActiveSession(),
         gamificationRepository.observeOverview(),
         rulesRepository.observeAllAppRules(),
         rulesRepository.observeSchedules(),
         preferencesRepository.preferencesFlow,
-        resolvedTopApps
+        topAppsFlow
     ) { values ->
         val syncing = values[0] as Boolean
         val perms = values[1] as PermissionStatus
@@ -118,26 +133,14 @@ class HomeViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     init {
-        viewModelScope.launch {
-            usageRepository.observeTodayOverview().collect { overview ->
-                val mapped = overview.topApps.map { entity ->
-                    HomeTopAppUi(
-                        packageName = entity.packageName,
-                        appName = installedAppsProvider.getAppName(entity.packageName),
-                        category = AppCategory.fromString(entity.categoryName),
-                        foregroundMillis = entity.foregroundMillis,
-                        launchCount = entity.launchCount,
-                        icon = installedAppsProvider.getAppIcon(entity.packageName)
-                    )
-                }
-                resolvedTopApps.value = mapped
-            }
-        }
         refresh()
     }
 
     fun refresh() {
         permissionStatus.value = permissionInspector.inspect()
+        usageRepository.refreshCurrentDate()
+        focusRepository.refreshCurrentDate()
+        gamificationRepository.refreshCurrentDate()
         viewModelScope.launch {
             isSyncing.value = true
             try {

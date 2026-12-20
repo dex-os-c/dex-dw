@@ -1,5 +1,6 @@
 package com.dex.dw.domain.blocking
 
+import com.dex.dw.core.util.Formatters
 import com.dex.dw.data.local.entity.AppRuleEntity
 import com.dex.dw.data.local.entity.CategoryRuleEntity
 import com.dex.dw.data.local.entity.FocusProfileEntity
@@ -148,8 +149,8 @@ object BlockingRuleEvaluator {
             if (tempUntil > input.nowMillis) {
                 return ForegroundDecision.Block(
                     reason = BlockReason.TEMPORARY_BLOCK,
-                    title = "Temporarily Blocked",
-                    detail = "Locked until temporary timer expires.",
+                    title = "Temporarily blocked",
+                    detail = "Locked until ${Formatters.formatTimestamp(tempUntil, input.zoneId)}.",
                     strictMode = input.strictModeEnabled,
                     emergencyAllowed = input.emergencyAccessEnabled && !input.strictModeEnabled
                 )

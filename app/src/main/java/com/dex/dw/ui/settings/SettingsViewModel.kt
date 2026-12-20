@@ -1,6 +1,7 @@
 package com.dex.dw.ui.settings
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,6 +11,7 @@ import com.dex.dw.data.local.DexUserPreferences
 import com.dex.dw.data.repository.BackupRepository
 import com.dex.dw.data.system.PermissionInspector
 import com.dex.dw.data.system.PermissionStatus
+import com.dex.dw.domain.backup.BackupCrypto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,7 +24,9 @@ import kotlinx.coroutines.withContext
 data class SettingsUiState(
     val preferences: DexUserPreferences = DexUserPreferences(),
     val permissions: PermissionStatus = PermissionStatus(false, false, false, false, false),
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val pendingRestoreRequiresPassphrase: Boolean = false,
+    val showRestorePassphraseDialog: Boolean = false
 )
 
 class SettingsViewModel(
@@ -33,16 +37,26 @@ class SettingsViewModel(
 
     private val permissions = MutableStateFlow(permissionInspector.inspect())
     private val statusMessage = MutableStateFlow<String?>(null)
+    private val showRestorePassDialog = MutableStateFlow(false)
+    private val pendingRestoreEncrypted = MutableStateFlow(false)
+
+    // Kept in ViewModel so configuration changes do not drop pending backup/restore selections
+    private var pendingBackupPassphrase: String? = null
+    private var pendingRestoreRawContent: String? = null
 
     val uiState: StateFlow<SettingsUiState> = combine(
         preferencesRepository.preferencesFlow,
         permissions,
-        statusMessage
-    ) { prefs, perms, msg ->
+        statusMessage,
+        pendingRestoreEncrypted,
+        showRestorePassDialog
+    ) { prefs, perms, msg, encrypted, showDialog ->
         SettingsUiState(
             preferences = prefs,
             permissions = perms,
-            statusMessage = msg
+            statusMessage = msg,
+            pendingRestoreRequiresPassphrase = encrypted,
+            showRestorePassphraseDialog = showDialog
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
@@ -80,18 +94,24 @@ class SettingsViewModel(
         }
     }
 
-    fun backupToUri(context: Context, uri: Uri, passphrase: String?) {
+    fun setPendingBackupPassphrase(passphrase: String?) {
+        pendingBackupPassphrase = passphrase?.takeIf { it.isNotBlank() }
+    }
+
+    fun backupToUri(context: Context, uri: Uri) {
+        val pass = pendingBackupPassphrase
+        pendingBackupPassphrase = null
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val encoded = backupRepository.exportBackup(passphrase)
+                    val encoded = backupRepository.exportBackup(pass)
                     context.contentResolver.openOutputStream(uri)?.use { out ->
                         out.write(encoded.toByteArray(Charsets.UTF_8))
                     } ?: error("Cannot write to selected file")
                 }
             }
             statusMessage.value = if (result.isSuccess) {
-                if (passphrase.isNullOrBlank()) "Backup saved (unencrypted JSON)."
+                if (pass.isNullOrBlank()) "Backup saved (unencrypted JSON)."
                 else "Encrypted backup saved (AES-256-GCM)."
             } else {
                 "Backup failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
@@ -99,21 +119,57 @@ class SettingsViewModel(
         }
     }
 
-    fun restoreFromUri(context: Context, uri: Uri, passphrase: String?) {
+    fun inspectAndRestoreFromUri(context: Context, uri: Uri) {
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val raw = context.contentResolver.openInputStream(uri)?.use { input ->
                         input.bufferedReader(Charsets.UTF_8).readText()
                     } ?: error("Cannot read selected file")
-                    backupRepository.restoreBackup(raw, passphrase)
+                    val encrypted = BackupCrypto.inspectRequiresPassphrase(raw)
+                    raw to encrypted
                 }
             }
-            statusMessage.value = if (result.isSuccess) {
-                "Backup restored successfully."
-            } else {
-                "Restore failed: ${result.exceptionOrNull()?.message ?: "Invalid file or passphrase"}"
+            result.onSuccess { (raw, encrypted) ->
+                if (encrypted) {
+                    pendingRestoreRawContent = raw
+                    pendingRestoreEncrypted.value = true
+                    showRestorePassDialog.value = true
+                } else {
+                    performRestore(raw, null)
+                }
+            }.onFailure { err ->
+                statusMessage.value = "Invalid backup file: ${err.message ?: "Unsupported format"}"
             }
+        }
+    }
+
+    fun confirmRestorePassphrase(passphrase: String) {
+        val raw = pendingRestoreRawContent
+        pendingRestoreRawContent = null
+        showRestorePassDialog.value = false
+        pendingRestoreEncrypted.value = false
+        if (raw != null) {
+            viewModelScope.launch { performRestore(raw, passphrase.takeIf { it.isNotBlank() }) }
+        }
+    }
+
+    fun cancelRestorePassphrase() {
+        pendingRestoreRawContent = null
+        showRestorePassDialog.value = false
+        pendingRestoreEncrypted.value = false
+    }
+
+    private suspend fun performRestore(raw: String, passphrase: String?) {
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                backupRepository.restoreBackup(raw, passphrase)
+            }
+        }
+        statusMessage.value = if (result.isSuccess) {
+            "Backup restored successfully."
+        } else {
+            "Restore failed: ${result.exceptionOrNull()?.message ?: "Invalid file or passphrase"}"
         }
     }
 
@@ -147,5 +203,11 @@ class SettingsViewModel(
     fun appInfoIntent() = permissionInspector.appInfoSettingsIntent()
     fun notificationsIntent() = permissionInspector.notificationSettingsIntent()
     fun batteryOptIntent() = permissionInspector.batterySettingsIntent()
-    fun openSafely(intent: android.content.Intent): Boolean = permissionInspector.openSafely(intent)
+    fun openSafely(intent: Intent): Boolean {
+        val ok = permissionInspector.openSafely(intent)
+        if (!ok) {
+            statusMessage.value = "Unable to open Android Settings screen on this device."
+        }
+        return ok
+    }
 }

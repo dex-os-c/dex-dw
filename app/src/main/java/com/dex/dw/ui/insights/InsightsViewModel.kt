@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dex.dw.data.local.DexDatabase
+import com.dex.dw.data.local.entity.InterventionLogEntity
 import com.dex.dw.data.repository.UsageRepository
 import com.dex.dw.data.system.InstalledAppsProvider
 import com.dex.dw.data.system.PermissionInspector
@@ -26,10 +27,20 @@ enum class InsightsRange(val label: String, val days: Int) {
     MONTH("30 Days", 30)
 }
 
+data class TopAppDistributionUi(
+    val packageName: String,
+    val appName: String,
+    val totalMillis: Long,
+    val launchCount: Int,
+    val shareFraction: Float
+)
+
 data class InsightsUiState(
     val hasUsagePermission: Boolean = false,
     val selectedRange: InsightsRange = InsightsRange.WEEK,
     val snapshot: AnalyticsSnapshot? = null,
+    val topApps: List<TopAppDistributionUi> = emptyList(),
+    val recentInterventions: List<InterventionLogEntity> = emptyList(),
     val exportMessage: String? = null
 )
 
@@ -43,16 +54,21 @@ class InsightsViewModel(
     private val selectedRange = MutableStateFlow(InsightsRange.WEEK)
     private val exportMessage = MutableStateFlow<String?>(null)
     private val snapshot = MutableStateFlow<AnalyticsSnapshot?>(null)
+    private val topApps = MutableStateFlow<List<TopAppDistributionUi>>(emptyList())
 
     val uiState: StateFlow<InsightsUiState> = combine(
         selectedRange,
         snapshot,
+        topApps,
+        database.interventionDao().observeRecent(10),
         exportMessage
-    ) { range, snap, msg ->
+    ) { range, snap, apps, interventions, msg ->
         InsightsUiState(
             hasUsagePermission = permissionInspector.hasUsageAccess(),
             selectedRange = range,
             snapshot = snap,
+            topApps = apps,
+            recentInterventions = interventions,
             exportMessage = msg
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InsightsUiState())
@@ -90,7 +106,27 @@ class InsightsViewModel(
                 val pkgNames = appRows.map { it.packageName }.toSet()
                 val labels = pkgNames.associateWith { installedAppsProvider.getAppName(it) }
 
-                InsightsAnalyzer.analyze(
+                val totalMs = appRows.sumOf { it.foregroundMillis }
+                val distribution = if (totalMs <= 0L) {
+                    emptyList()
+                } else {
+                    appRows.groupBy { it.packageName }
+                        .map { (pkg, rows) ->
+                            val sum = rows.sumOf { it.foregroundMillis }
+                            val launches = rows.sumOf { it.launchCount }
+                            TopAppDistributionUi(
+                                packageName = pkg,
+                                appName = labels[pkg] ?: pkg,
+                                totalMillis = sum,
+                                launchCount = launches,
+                                shareFraction = (sum.toDouble() / totalMs.toDouble()).toFloat().coerceIn(0f, 1f)
+                            )
+                        }
+                        .sortedByDescending { it.totalMillis }
+                        .take(8)
+                }
+
+                val snap = InsightsAnalyzer.analyze(
                     recentDays = currentDays,
                     previousPeriodDays = prevDays,
                     appUsageInRange = appRows,
@@ -98,8 +134,10 @@ class InsightsViewModel(
                     interventionsInRange = interventions,
                     appLabels = labels
                 )
+                snap to distribution
             }
-            snapshot.value = computed
+            snapshot.value = computed.first
+            topApps.value = computed.second
         }
     }
 

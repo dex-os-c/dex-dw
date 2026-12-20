@@ -41,17 +41,23 @@ class ChallengeRepository(
         nowMillis: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault()
     ): ChallengeEntity {
-        val baselineMinutes = if (template.ruleType == ChallengeRuleType.WEEKLY_REDUCTION) {
+        val (baselineMinutes, usedGoalFallback) = if (template.ruleType == ChallengeRuleType.WEEKLY_REDUCTION) {
             computeWeeklyBaselineMinutes(zoneId)
         } else {
-            0L
+            0L to false
+        }
+
+        val description = if (template.ruleType == ChallengeRuleType.WEEKLY_REDUCTION && usedGoalFallback) {
+            "Finish 7 days at least 15% below your goal baseline (${baselineMinutes}m/wk; fewer than 3 tracked days available)."
+        } else {
+            template.description
         }
 
         val endMillis = nowMillis + template.durationMinutes.toLong() * 60_000L
         val entity = ChallengeEntity(
             templateKey = template.templateKey,
             title = template.title,
-            description = template.description,
+            description = description,
             ruleType = template.ruleType.name,
             targetCategory = template.targetCategory?.name,
             targetLimitMinutes = template.targetLimitMinutes,
@@ -78,15 +84,15 @@ class ChallengeRepository(
     ): ChallengeEntity {
         val safeDuration = durationMinutes.coerceIn(10, 14 * 24 * 60)
         val xp = ((safeDuration / 30).coerceIn(1, 10)) * 25
-        val baseline = if (ruleType == ChallengeRuleType.WEEKLY_REDUCTION) {
+        val (baseline, usedFallback) = if (ruleType == ChallengeRuleType.WEEKLY_REDUCTION) {
             computeWeeklyBaselineMinutes(zoneId)
         } else {
-            0L
+            0L to false
         }
         val entity = ChallengeEntity(
             templateKey = "custom",
             title = title.trim(),
-            description = buildDescription(ruleType, safeDuration, targetCategory, dailyCapMinutes),
+            description = buildDescription(ruleType, safeDuration, targetCategory, dailyCapMinutes, baseline, usedFallback),
             ruleType = ruleType.name,
             targetPackagesCsv = targetPackages.joinToString(","),
             targetCategory = targetCategory?.name,
@@ -144,15 +150,7 @@ class ChallengeRepository(
             categoryMap[pkg] = installedAppsProvider.getAppCategory(pkg, overrides[pkg])
         }
 
-        val exempt = buildSet {
-            essentialPackages.getDefaultLauncherPackage()?.let(::add)
-            essentialPackages.getDefaultDialerPackage()?.let(::add)
-            essentialPackages.getCurrentInputMethodPackage()?.let(::add)
-            add("com.dex.dw")
-            add("com.dex.dw.debug")
-            add("com.android.systemui")
-            add("com.android.settings")
-        }
+        val exempt = essentialPackages.exemptPackageSet()
 
         val dateKey = today.toString()
         for (challenge in active) {
@@ -192,16 +190,16 @@ class ChallengeRepository(
         }
     }
 
-    private suspend fun computeWeeklyBaselineMinutes(zoneId: ZoneId): Long {
+    private suspend fun computeWeeklyBaselineMinutes(zoneId: ZoneId): Pair<Long, Boolean> {
         val end = LocalDate.now(zoneId).minusDays(1)
         val start = end.minusDays(6)
         val stats = usageDao.getStatsRange(start.toString(), end.toString())
         val trackedMinutes = stats.sumOf { it.totalForegroundMillis } / 60_000L
         return if (trackedMinutes > 0L && stats.size >= 3) {
-            (trackedMinutes * 7L) / stats.size.toLong()
+            ((trackedMinutes * 7L) / stats.size.toLong()) to false
         } else {
             val goal = preferencesRepository.snapshot().dailyScreenTimeGoalMinutes.toLong()
-            goal * 7L
+            (goal * 7L) to true
         }
     }
 
@@ -209,12 +207,18 @@ class ChallengeRepository(
         ruleType: ChallengeRuleType,
         durationMinutes: Int,
         targetCategory: AppCategory?,
-        dailyCapMinutes: Int
+        dailyCapMinutes: Int,
+        baselineWeeklyMinutes: Long = 0L,
+        usedGoalFallback: Boolean = false
     ): String = when (ruleType) {
         ChallengeRuleType.PHONE_FREE -> "Avoid non-essential apps for ${durationMinutes}m."
         ChallengeRuleType.CATEGORY_DETOX -> "Avoid ${targetCategory?.displayName ?: "selected"} apps for ${durationMinutes}m."
         ChallengeRuleType.APP_DETOX -> "Avoid selected distracting apps for ${durationMinutes}m."
         ChallengeRuleType.SCREEN_TIME_CAP -> "Keep screen time under ${dailyCapMinutes}m during this window."
-        ChallengeRuleType.WEEKLY_REDUCTION -> "Reduce weekly screen time by 15% from baseline."
+        ChallengeRuleType.WEEKLY_REDUCTION -> if (usedGoalFallback) {
+            "Reduce weekly screen time by 15% from goal baseline (${baselineWeeklyMinutes}m/wk)."
+        } else {
+            "Reduce weekly screen time by 15% from tracked baseline (${baselineWeeklyMinutes}m/wk)."
+        }
     }
 }

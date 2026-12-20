@@ -31,7 +31,11 @@ data class DexUserPreferences(
     val activeFocusPhase: String = "IDLE", // IDLE, FOCUS, BREAK, PAUSED
     val activeFocusPausedRemainingMillis: Long = 0L,
     val lastEmergencyPassUsedMillis: Long = 0L,
-    val lastEmergencyPassPackage: String = ""
+    val lastEmergencyPassPackage: String = "",
+    val lastGoalAlertDateKey: String = "",
+    val mindfulGraceByPackage: Map<String, Long> = emptyMap(),
+    val emergencyPassUntilByPackage: Map<String, Long> = emptyMap(),
+    val lastMindfulXpByPackage: Map<String, Long> = emptyMap()
 )
 
 class DexPreferencesRepository(private val context: Context) {
@@ -52,6 +56,10 @@ class DexPreferencesRepository(private val context: Context) {
         val ACTIVE_FOCUS_PAUSED_REMAINING = longPreferencesKey("active_focus_paused_remaining")
         val LAST_EMERGENCY_USED = longPreferencesKey("last_emergency_used")
         val LAST_EMERGENCY_PKG = stringPreferencesKey("last_emergency_pkg")
+        val LAST_GOAL_ALERT_DATE = stringPreferencesKey("last_goal_alert_date")
+        val MINDFUL_GRACE_MAP = stringPreferencesKey("mindful_grace_map")
+        val EMERGENCY_UNTIL_MAP = stringPreferencesKey("emergency_until_map")
+        val MINDFUL_XP_COOLDOWN_MAP = stringPreferencesKey("mindful_xp_cooldown_map")
     }
 
     val preferencesFlow: Flow<DexUserPreferences> = context.dexDataStore.data.map { prefs ->
@@ -72,7 +80,11 @@ class DexPreferencesRepository(private val context: Context) {
             activeFocusPhase = prefs[Keys.ACTIVE_FOCUS_PHASE] ?: "IDLE",
             activeFocusPausedRemainingMillis = prefs[Keys.ACTIVE_FOCUS_PAUSED_REMAINING] ?: 0L,
             lastEmergencyPassUsedMillis = prefs[Keys.LAST_EMERGENCY_USED] ?: 0L,
-            lastEmergencyPassPackage = prefs[Keys.LAST_EMERGENCY_PKG] ?: ""
+            lastEmergencyPassPackage = prefs[Keys.LAST_EMERGENCY_PKG] ?: "",
+            lastGoalAlertDateKey = prefs[Keys.LAST_GOAL_ALERT_DATE] ?: "",
+            mindfulGraceByPackage = decodeLongMap(prefs[Keys.MINDFUL_GRACE_MAP]),
+            emergencyPassUntilByPackage = decodeLongMap(prefs[Keys.EMERGENCY_UNTIL_MAP]),
+            lastMindfulXpByPackage = decodeLongMap(prefs[Keys.MINDFUL_XP_COOLDOWN_MAP])
         )
     }
 
@@ -109,6 +121,10 @@ class DexPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setLastGoalAlertDateKey(dateKey: String) {
+        context.dexDataStore.edit { it[Keys.LAST_GOAL_ALERT_DATE] = dateKey }
+    }
+
     suspend fun saveActiveFocusState(
         sessionId: Long,
         phase: String,
@@ -127,10 +143,35 @@ class DexPreferencesRepository(private val context: Context) {
         saveActiveFocusState(0L, "IDLE", 0L, 0L)
     }
 
-    suspend fun recordEmergencyPassUsed(packageName: String, nowMillis: Long) {
-        context.dexDataStore.edit {
-            it[Keys.LAST_EMERGENCY_PKG] = packageName
-            it[Keys.LAST_EMERGENCY_USED] = nowMillis
+    suspend fun recordEmergencyPassUsed(packageName: String, nowMillis: Long, untilMillis: Long) {
+        context.dexDataStore.edit { prefs ->
+            prefs[Keys.LAST_EMERGENCY_PKG] = packageName
+            prefs[Keys.LAST_EMERGENCY_USED] = nowMillis
+            val updated = decodeLongMap(prefs[Keys.EMERGENCY_UNTIL_MAP])
+                .filterValues { it > nowMillis }
+                .toMutableMap()
+            updated[packageName] = untilMillis
+            prefs[Keys.EMERGENCY_UNTIL_MAP] = encodeLongMap(updated)
+        }
+    }
+
+    suspend fun recordMindfulGrace(packageName: String, untilMillis: Long, nowMillis: Long) {
+        context.dexDataStore.edit { prefs ->
+            val updated = decodeLongMap(prefs[Keys.MINDFUL_GRACE_MAP])
+                .filterValues { it > nowMillis }
+                .toMutableMap()
+            updated[packageName] = untilMillis
+            prefs[Keys.MINDFUL_GRACE_MAP] = encodeLongMap(updated)
+        }
+    }
+
+    suspend fun recordMindfulXpAward(packageName: String, nowMillis: Long, keepAfterMillis: Long) {
+        context.dexDataStore.edit { prefs ->
+            val updated = decodeLongMap(prefs[Keys.MINDFUL_XP_COOLDOWN_MAP])
+                .filterValues { it >= keepAfterMillis }
+                .toMutableMap()
+            updated[packageName] = nowMillis
+            prefs[Keys.MINDFUL_XP_COOLDOWN_MAP] = encodeLongMap(updated)
         }
     }
 
@@ -150,5 +191,23 @@ class DexPreferencesRepository(private val context: Context) {
 
     suspend fun resetAll() {
         context.dexDataStore.edit { it.clear() }
+    }
+
+    companion object {
+        internal fun encodeLongMap(map: Map<String, Long>): String =
+            map.entries.joinToString(";") { "${it.key}=${it.value}" }
+
+        internal fun decodeLongMap(raw: String?): Map<String, Long> {
+            if (raw.isNullOrBlank()) return emptyMap()
+            val result = mutableMapOf<String, Long>()
+            raw.split(';').forEach { entry ->
+                val idx = entry.indexOf('=')
+                if (idx <= 0) return@forEach
+                val key = entry.substring(0, idx)
+                val value = entry.substring(idx + 1).toLongOrNull() ?: return@forEach
+                result[key] = value
+            }
+            return result
+        }
     }
 }

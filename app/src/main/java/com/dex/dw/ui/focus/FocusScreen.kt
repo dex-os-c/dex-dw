@@ -1,5 +1,10 @@
 package com.dex.dw.ui.focus
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -10,6 +15,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,16 +24,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -41,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dex.dw.core.designsystem.DexEmptyState
 import com.dex.dw.core.designsystem.DexGroupedSurface
@@ -55,18 +63,43 @@ import com.dex.dw.core.util.Formatters
 import com.dex.dw.data.local.entity.FocusProfileEntity
 import com.dex.dw.domain.model.AppCategory
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FocusScreen(viewModel: FocusViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var showCreateProfileDialog by remember { mutableStateOf(false) }
+    var showCreateProfileSheet by remember { mutableStateOf(false) }
+    var pendingStartProfile by remember { mutableStateOf<FocusProfileEntity?>(null) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        pendingStartProfile?.let { profile ->
+            viewModel.startFocus(context, profile)
+            pendingStartProfile = null
+        }
+    }
+
+    fun startWithContextualPermission(profile: FocusProfileEntity) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                pendingStartProfile = profile
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
+            }
+        }
+        viewModel.startFocus(context, profile)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
     ) {
-        // Active Timer or Quiet Summary
         item {
             val active = state.activeSession
             DexGroupedSurface {
@@ -162,8 +195,18 @@ fun FocusScreen(viewModel: FocusViewModel) {
             DexSectionHeader(
                 title = "Profiles",
                 actionLabel = "New profile",
-                onActionClick = { showCreateProfileDialog = true }
+                onActionClick = { showCreateProfileSheet = true }
             )
+        }
+
+        if (state.activeSession != null) {
+            item {
+                Text(
+                    text = "End the active session to start a different profile.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         item {
@@ -172,7 +215,7 @@ fun FocusScreen(viewModel: FocusViewModel) {
                     FocusProfileRow(
                         profile = profile,
                         hasActiveSession = state.activeSession != null,
-                        onStart = { viewModel.startFocus(context, profile) },
+                        onStart = { startWithContextualPermission(profile) },
                         onDelete = if (!profile.isBuiltIn) {
                             { viewModel.deleteCustomProfile(profile.id) }
                         } else null
@@ -216,6 +259,9 @@ fun FocusScreen(viewModel: FocusViewModel) {
                                 text = when (session.status) {
                                     "COMPLETED" -> "+${session.xpAwarded} XP"
                                     "CANCELLED" -> "Cancelled"
+                                    "RUNNING" -> "Running"
+                                    "BREAK" -> "Break"
+                                    "PAUSED" -> "Paused"
                                     else -> session.status
                                 },
                                 tone = when (session.status) {
@@ -232,14 +278,16 @@ fun FocusScreen(viewModel: FocusViewModel) {
         }
     }
 
-    if (showCreateProfileDialog) {
-        CreateFocusProfileDialog(
-            onCreate = { name, focusMin, breakMin, categories, strict ->
-                viewModel.createProfile(name, focusMin, breakMin, categories, strict)
-                showCreateProfileDialog = false
-            },
-            onDismiss = { showCreateProfileDialog = false }
-        )
+    if (showCreateProfileSheet) {
+        ModalBottomSheet(onDismissRequest = { showCreateProfileSheet = false }) {
+            CreateFocusProfileSheet(
+                onCreate = { name, focusMin, breakMin, categories, strict ->
+                    viewModel.createProfile(name, focusMin, breakMin, categories, strict)
+                    showCreateProfileSheet = false
+                },
+                onDismiss = { showCreateProfileSheet = false }
+            )
+        }
     }
 }
 
@@ -291,7 +339,7 @@ private fun FocusProfileRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CreateFocusProfileDialog(
+private fun CreateFocusProfileSheet(
     onCreate: (String, Int, Int, Set<AppCategory>, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -303,61 +351,68 @@ private fun CreateFocusProfileDialog(
     }
     var strict by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("New focus profile") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)
-            ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Name") },
-                    placeholder = { Text("Exam prep") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)
+    ) {
+        Text("New focus profile", style = MaterialTheme.typography.headlineMedium)
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("Name") },
+            placeholder = { Text("Exam prep") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)) {
+            OutlinedTextField(
+                value = focusMinText,
+                onValueChange = { focusMinText = it.filter(Char::isDigit).take(3) },
+                label = { Text("Focus (min)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = breakMinText,
+                onValueChange = { breakMinText = it.filter(Char::isDigit).take(2) },
+                label = { Text("Break (min)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Text("Block categories", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AppCategory.entries.forEach { cat ->
+                FilterChip(
+                    selected = cat in selectedCategories,
+                    onClick = {
+                        selectedCategories = if (cat in selectedCategories) {
+                            selectedCategories - cat
+                        } else {
+                            selectedCategories + cat
+                        }
+                    },
+                    label = { Text(cat.displayName) }
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)) {
-                    OutlinedTextField(
-                        value = focusMinText,
-                        onValueChange = { focusMinText = it.filter(Char::isDigit).take(3) },
-                        label = { Text("Focus (min)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = breakMinText,
-                        onValueChange = { breakMinText = it.filter(Char::isDigit).take(2) },
-                        label = { Text("Break (min)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Text("Block categories", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AppCategory.entries.take(6).forEach { cat ->
-                        FilterChip(
-                            selected = cat in selectedCategories,
-                            onClick = {
-                                selectedCategories = if (cat in selectedCategories) {
-                                    selectedCategories - cat
-                                } else {
-                                    selectedCategories + cat
-                                }
-                            },
-                            label = { Text(cat.displayName) }
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = strict, onCheckedChange = { strict = it })
-                    Text("Strict mode (no emergency pass)")
-                }
             }
-        },
-        confirmButton = {
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = strict, onCheckedChange = { strict = it })
+            Text("Strict mode (no emergency pass)")
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = DexTheme.spacing.sm),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+            Spacer(modifier = Modifier.width(DexTheme.spacing.xs))
             Button(
                 enabled = name.isNotBlank() && (focusMinText.toIntOrNull() ?: 0) >= 5,
                 onClick = {
@@ -372,9 +427,6 @@ private fun CreateFocusProfileDialog(
             ) {
                 Text("Create")
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
-    )
+    }
 }

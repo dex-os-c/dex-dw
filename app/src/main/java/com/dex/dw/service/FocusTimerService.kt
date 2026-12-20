@@ -6,6 +6,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.dex.dw.DexApplication
@@ -21,10 +23,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+/**
+ * Foreground countdown timer service using Android's native chronometer countdown
+ * so the OS renders live remaining time with zero 1-second notification wakeups.
+ */
 class FocusTimerService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var tickerJob: Job? = null
+    private var phaseJob: Job? = null
+    private var isInForeground = false
 
     override fun onCreate() {
         super.onCreate()
@@ -32,127 +39,165 @@ class FocusTimerService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val app = application as DexApplication
-        val container = app.container
+        // Always enter foreground immediately when started so Android 12-16 never throws
+        // ForegroundServiceDidNotStartInTimeException for any action.
+        if (!isInForeground) {
+            val entered = enterForeground(
+                buildNotification(
+                    title = "Focus session",
+                    content = "Syncing timer...",
+                    endWallMillis = null,
+                    isPaused = false,
+                    isBreak = false
+                )
+            )
+            if (!entered) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
 
+        val container = (application as DexApplication).container
         when (intent?.action) {
             ACTION_PAUSE -> {
+                phaseJob?.cancel()
                 serviceScope.launch {
                     container.focusRepository.pauseActiveSession()
-                    updateOrStopNotification()
+                    renderCurrentState()
                 }
             }
             ACTION_RESUME -> {
                 serviceScope.launch {
                     container.focusRepository.resumeActiveSession()
-                    startForegroundLoop()
+                    schedulePhaseWatcher()
                 }
             }
             ACTION_STOP -> {
+                phaseJob?.cancel()
                 serviceScope.launch {
                     container.focusRepository.cancelActiveSession()
-                    tickerJob?.cancel()
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    container.gamificationRepository.refreshAchievements()
+                    stopForegroundAndSelf()
                 }
             }
             ACTION_SKIP_BREAK -> {
+                phaseJob?.cancel()
                 serviceScope.launch {
                     container.focusRepository.finishBreakPhase()
-                    tickerJob?.cancel()
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    container.gamificationRepository.refreshAchievements()
+                    notifyFocusMessage("Break finished. Ready when you are.")
+                    stopForegroundAndSelf()
                 }
             }
             else -> {
-                val started = runCatching {
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        startForeground(
-                            NOTIFICATION_ID,
-                            buildNotification("Focus Session", "Preparing...", isPaused = false, isBreak = false),
-                            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                        )
-                    } else {
-                        startForeground(
-                            NOTIFICATION_ID,
-                            buildNotification("Focus Session", "Preparing...", isPaused = false, isBreak = false)
-                        )
-                    }
-                }.isSuccess
-                if (!started) {
-                    stopSelf()
-                    return START_NOT_STICKY
-                }
-                startForegroundLoop()
+                schedulePhaseWatcher()
             }
         }
         return START_STICKY
     }
 
-    private fun startForegroundLoop() {
-        tickerJob?.cancel()
-        tickerJob = serviceScope.launch {
+    private fun enterForeground(notification: Notification): Boolean {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            isInForeground = true
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun schedulePhaseWatcher() {
+        phaseJob?.cancel()
+        phaseJob = serviceScope.launch {
             val container = (application as DexApplication).container
             while (isActive) {
                 val now = System.currentTimeMillis()
-                val remaining = container.focusRepository.reconcileAfterRestart(now)
-                val session = container.focusRepository.getActiveSession()
+                val advance = container.focusRepository.advanceExpiredPhase(
+                    allowAutoBreak = true,
+                    nowMillis = now
+                )
+                when (advance.transitionedEvent) {
+                    "FOCUS_TO_BREAK" -> {
+                        container.gamificationRepository.refreshAchievements(now)
+                        notifyFocusMessage("Focus complete. Break started.")
+                    }
+                    "FOCUS_COMPLETED" -> {
+                        container.gamificationRepository.refreshAchievements(now)
+                        notifyFocusMessage("Focus session completed.")
+                        stopForegroundAndSelf()
+                        break
+                    }
+                    "BREAK_COMPLETED" -> {
+                        container.gamificationRepository.refreshAchievements(now)
+                        notifyFocusMessage("Break finished.")
+                        stopForegroundAndSelf()
+                        break
+                    }
+                }
 
+                val session = container.focusRepository.getActiveSession()
                 if (session == null) {
-                    // Check if a focus phase just completed -> refresh achievements & notify
-                    container.gamificationRepository.refreshAchievements(now)
-                    notifyPhaseComplete("Focus session updated")
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    stopForegroundAndSelf()
                     break
                 }
 
-                when (session.status) {
-                    "PAUSED" -> {
-                        val text = "Paused • ${Formatters.formatCountdown(remaining)} remaining"
-                        postNotification(session.profileName, text, isPaused = true, isBreak = false)
-                        break
-                    }
-                    "BREAK" -> {
-                        val text = "Break • ${Formatters.formatCountdown(remaining)}"
-                        postNotification(session.profileName, text, isPaused = false, isBreak = true)
-                    }
-                    "RUNNING" -> {
-                        val text = "Focus • ${Formatters.formatCountdown(remaining)}"
-                        postNotification(session.profileName, text, isPaused = false, isBreak = false)
-                    }
-                    else -> {
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelf()
-                        break
-                    }
+                renderCurrentState()
+
+                if (session.status == "PAUSED") {
+                    break
                 }
-                delay(1_000L)
+                val sleepMs = advance.remainingMillis.coerceIn(500L, 60 * 60 * 1_000L)
+                delay(sleepMs)
             }
         }
     }
 
-    private suspend fun updateOrStopNotification() {
+    private suspend fun renderCurrentState() {
         val container = (application as DexApplication).container
         val session = container.focusRepository.getActiveSession()
         val prefs = container.preferencesRepository.snapshot()
         if (session == null) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            stopForegroundAndSelf()
             return
         }
-        val text = "Paused • ${Formatters.formatCountdown(prefs.activeFocusPausedRemainingMillis)} remaining"
-        postNotification(session.profileName, text, isPaused = true, isBreak = false)
-    }
 
-    private fun postNotification(title: String, content: String, isPaused: Boolean, isBreak: Boolean) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        nm.notify(NOTIFICATION_ID, buildNotification(title, content, isPaused, isBreak))
+        val notification = when (session.status) {
+            "PAUSED" -> buildNotification(
+                title = session.profileName,
+                content = "Paused · ${Formatters.formatCountdown(prefs.activeFocusPausedRemainingMillis)} left",
+                endWallMillis = null,
+                isPaused = true,
+                isBreak = false
+            )
+            "BREAK" -> buildNotification(
+                title = "${session.profileName} · Break",
+                content = "Break in progress",
+                endWallMillis = prefs.activeFocusEndWallMillis.takeIf { it > System.currentTimeMillis() },
+                isPaused = false,
+                isBreak = true
+            )
+            else -> buildNotification(
+                title = session.profileName,
+                content = "Focus in progress",
+                endWallMillis = prefs.activeFocusEndWallMillis.takeIf { it > System.currentTimeMillis() },
+                isPaused = false,
+                isBreak = false
+            )
+        }
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        nm?.notify(NOTIFICATION_ID, notification)
     }
 
     private fun buildNotification(
         title: String,
         content: String,
+        endWallMillis: Long?,
         isPaused: Boolean,
         isBreak: Boolean
     ): Notification {
@@ -164,7 +209,7 @@ class FocusTimerService : Service() {
         )
 
         val builder = NotificationCompat.Builder(this, DexNotificationChannels.FOCUS_TIMER_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification_dex)
             .setContentTitle(title)
             .setContentText(content)
             .setContentIntent(openAppIntent)
@@ -172,9 +217,18 @@ class FocusTimerService : Service() {
             .setOnlyAlertOnce(true)
             .setSilent(true)
 
+        if (endWallMillis != null) {
+            builder
+                .setWhen(endWallMillis)
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+        } else {
+            builder.setShowWhen(false)
+        }
+
         if (isBreak) {
-            val skipIntent = serviceActionIntent(ACTION_SKIP_BREAK, 11)
-            builder.addAction(0, "Finish Break", skipIntent)
+            builder.addAction(0, "Finish break", serviceActionIntent(ACTION_SKIP_BREAK, 11))
         } else {
             val toggleAction = if (isPaused) {
                 NotificationCompat.Action(0, "Resume", serviceActionIntent(ACTION_RESUME, 12))
@@ -187,20 +241,23 @@ class FocusTimerService : Service() {
         return builder.build()
     }
 
-    private suspend fun notifyPhaseComplete(message: String) {
+    private suspend fun notifyFocusMessage(message: String) {
         val container = (application as DexApplication).container
         val prefs = container.preferencesRepository.snapshot()
         if (!prefs.focusNotificationsEnabled) return
-        if (!container.permissionInspector.hasNotificationPermission()) return
+        DexAlerts.postAlert(
+            context = this,
+            permissionInspector = container.permissionInspector,
+            notificationId = DexAlerts.FOCUS_ALERT_ID,
+            title = "Dex DW Focus",
+            message = message
+        )
+    }
 
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        val notification = NotificationCompat.Builder(this, DexNotificationChannels.ALERTS_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Dex DW Focus")
-            .setContentText(message)
-            .setAutoCancel(true)
-            .build()
-        nm.notify(ALERT_NOTIFICATION_ID, notification)
+    private fun stopForegroundAndSelf() {
+        isInForeground = false
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private fun serviceActionIntent(action: String, requestCode: Int): PendingIntent {
@@ -217,13 +274,13 @@ class FocusTimerService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        tickerJob?.cancel()
+        phaseJob?.cancel()
         serviceScope.cancel()
+        isInForeground = false
     }
 
     companion object {
         const val NOTIFICATION_ID = 4101
-        const val ALERT_NOTIFICATION_ID = 4102
         const val ACTION_START = "com.dex.dw.focus.START"
         const val ACTION_PAUSE = "com.dex.dw.focus.PAUSE"
         const val ACTION_RESUME = "com.dex.dw.focus.RESUME"

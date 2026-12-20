@@ -23,7 +23,6 @@ import com.dex.dw.domain.model.AppCategory
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.concurrent.ConcurrentHashMap
 
 class RulesRepository(
     private val rulesDao: RulesDao,
@@ -35,10 +34,6 @@ class RulesRepository(
     private val installedAppsProvider: InstalledAppsProvider
 ) {
 
-    private val mindfulGraceByPackage = ConcurrentHashMap<String, Long>()
-    private val emergencyPassByPackage = ConcurrentHashMap<String, Long>()
-    private val lastXpRewardByPackage = ConcurrentHashMap<String, Long>()
-
     fun observeAllAppRules(): Flow<List<AppRuleEntity>> = rulesDao.observeAllAppRules()
     fun observeAllCategoryRules(): Flow<List<CategoryRuleEntity>> = rulesDao.observeAllCategoryRules()
     fun observeSchedules(): Flow<List<ScheduleBlockEntity>> = rulesDao.observeSchedules()
@@ -47,6 +42,11 @@ class RulesRepository(
 
     suspend fun saveAppRule(rule: AppRuleEntity) {
         rulesDao.upsertAppRule(rule.copy(updatedAtMillis = System.currentTimeMillis()))
+        val effectiveCategory = installedAppsProvider.getAppCategory(
+            packageName = rule.packageName,
+            overrideCategory = rule.customCategory?.let { AppCategory.fromString(it) }
+        )
+        usageDao.updateCategoryForPackage(rule.packageName, effectiveCategory.name)
     }
 
     suspend fun saveCategoryRule(rule: CategoryRuleEntity) {
@@ -69,13 +69,23 @@ class RulesRepository(
                 updatedAtMillis = System.currentTimeMillis()
             )
         )
+        val effective = installedAppsProvider.getAppCategory(packageName, category)
+        usageDao.updateCategoryForPackage(packageName, effective.name)
     }
 
-    fun grantMindfulGrace(packageName: String, graceMinutes: Int, nowMillis: Long = System.currentTimeMillis()) {
-        mindfulGraceByPackage[packageName] = nowMillis + graceMinutes.coerceIn(1, 60) * 60_000L
+    suspend fun grantMindfulGrace(
+        packageName: String,
+        graceMinutes: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        val until = nowMillis + graceMinutes.coerceIn(1, 60) * 60_000L
+        preferencesRepository.recordMindfulGrace(packageName, until, nowMillis)
     }
 
-    suspend fun grantEmergencyPass(packageName: String, nowMillis: Long = System.currentTimeMillis()): Boolean {
+    suspend fun grantEmergencyPass(
+        packageName: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
         val prefs = preferencesRepository.snapshot()
         if (!prefs.emergencyAccessEnabled || prefs.strictModeEnabled) return false
         val cooldownMillis = prefs.emergencyCooldownMinutes.toLong() * 60_000L
@@ -85,8 +95,7 @@ class RulesRepository(
             return false
         }
         val until = nowMillis + prefs.emergencyPassMinutes.toLong() * 60_000L
-        emergencyPassByPackage[packageName] = until
-        preferencesRepository.recordEmergencyPassUsed(packageName, nowMillis)
+        preferencesRepository.recordEmergencyPassUsed(packageName, nowMillis, until)
         return true
     }
 
@@ -132,8 +141,8 @@ class RulesRepository(
                 activeFocusProfile = activeFocusProfile,
                 strictModeEnabled = prefs.strictModeEnabled,
                 emergencyAccessEnabled = prefs.emergencyAccessEnabled,
-                activeEmergencyUntilMillis = emergencyPassByPackage[packageName] ?: 0L,
-                activeMindfulGraceUntilMillis = mindfulGraceByPackage[packageName] ?: 0L,
+                activeEmergencyUntilMillis = prefs.emergencyPassUntilByPackage[packageName] ?: 0L,
+                activeMindfulGraceUntilMillis = prefs.mindfulGraceByPackage[packageName] ?: 0L,
                 defaultMindfulDelaySeconds = prefs.defaultMindfulDelaySeconds,
                 zoneId = zoneId
             )
@@ -168,13 +177,18 @@ class RulesRepository(
         if (outcome == "PROCEEDED") {
             grantMindfulGrace(packageName, graceMinutes, nowMillis)
         } else if (outcome == "RETURNED_HOME") {
-            val lastAward = lastXpRewardByPackage[packageName] ?: 0L
+            val prefs = preferencesRepository.snapshot()
+            val lastAward = prefs.lastMindfulXpByPackage[packageName] ?: 0L
             if (nowMillis - lastAward >= XpPolicy.MINDFUL_RESIST_COOLDOWN_MS) {
                 val todayXp = gamificationDao.getAllXpTransactions()
                     .filter { it.dateKey == dateKey && it.sourceType == "MINDFUL_RESIST" }
                     .sumOf { it.amount }
                 if (todayXp < XpPolicy.MAX_MINDFUL_XP_PER_DAY) {
-                    lastXpRewardByPackage[packageName] = nowMillis
+                    preferencesRepository.recordMindfulXpAward(
+                        packageName = packageName,
+                        nowMillis = nowMillis,
+                        keepAfterMillis = nowMillis - XpPolicy.MINDFUL_RESIST_COOLDOWN_MS
+                    )
                     gamificationDao.insertXpIgnore(
                         XpTransactionEntity(
                             amount = XpPolicy.MINDFUL_RESIST_XP,

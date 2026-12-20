@@ -1,5 +1,6 @@
 package com.dex.dw.ui.apps
 
+import android.app.TimePickerDialog
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -64,7 +67,6 @@ import com.dex.dw.core.designsystem.DexEmptyState
 import com.dex.dw.core.designsystem.DexGroupedSurface
 import com.dex.dw.core.designsystem.DexHairlineDivider
 import com.dex.dw.core.designsystem.DexPermissionBanner
-import com.dex.dw.core.designsystem.DexStatusChip
 import com.dex.dw.core.designsystem.DexTheme
 import com.dex.dw.core.designsystem.StatusTone
 import com.dex.dw.core.util.Formatters
@@ -170,10 +172,34 @@ fun AppsScreen(viewModel: AppsViewModel) {
             }
         }
 
-        if (state.isLoading) {
-            item {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)
+            ) {
+                FilterChip(
+                    selected = state.selectedCategoryFilter == null,
+                    onClick = { viewModel.setCategoryFilter(null) },
+                    label = { Text("All categories") }
+                )
+                AppCategory.entries.forEach { cat ->
+                    FilterChip(
+                        selected = state.selectedCategoryFilter == cat,
+                        onClick = {
+                            viewModel.setCategoryFilter(
+                                if (state.selectedCategoryFilter == cat) null else cat
+                            )
+                        },
+                        label = { Text(cat.displayName) }
+                    )
+                }
             }
+        }
+
+        if (state.isLoading) {
+            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
         }
 
         if (!state.isLoading && state.apps.isEmpty()) {
@@ -349,6 +375,8 @@ private fun AppRuleConfigSheet(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)
@@ -393,6 +421,13 @@ private fun AppRuleConfigSheet(
             if ((tempUntilMillis ?: 0L) > System.currentTimeMillis()) {
                 TextButton(onClick = { tempUntilMillis = null }) { Text("Clear") }
             }
+        }
+        tempUntilMillis?.takeIf { it > System.currentTimeMillis() }?.let { until ->
+            Text(
+                text = "Blocked until ${Formatters.formatTimestamp(until)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = DexTheme.semantic.warning
+            )
         }
 
         Row(
@@ -538,7 +573,13 @@ private fun CategoryRulesDialog(
                         categoryName = cat.name,
                         mindfulDelaySeconds = defaultDelaySec
                     )
-                    Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                    var limitText by remember(existing) {
+                        mutableStateOf(existing.dailyLimitMinutes?.toString() ?: "")
+                    }
+                    Column(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Text(cat.displayName, style = MaterialTheme.typography.titleMedium)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -562,6 +603,20 @@ private fun CategoryRulesDialog(
                                 onCheckedChange = { onSaveRule(existing.copy(mindfulPauseEnabled = it)) }
                             )
                         }
+                        OutlinedTextField(
+                            value = limitText,
+                            onValueChange = { raw ->
+                                val filtered = raw.filter(Char::isDigit).take(4)
+                                limitText = filtered
+                                val min = filtered.toIntOrNull()?.takeIf { it > 0 }
+                                onSaveRule(existing.copy(dailyLimitMinutes = min))
+                            },
+                            label = { Text("Daily limit (min)") },
+                            placeholder = { Text("None") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                     if (index < AppCategory.entries.lastIndex) DexHairlineDivider()
                 }
@@ -582,14 +637,26 @@ private fun SchedulesDialog(
     onDelete: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("Work block") }
-    var startHour by remember { mutableStateOf("9") }
-    var startMin by remember { mutableStateOf("0") }
-    var endHour by remember { mutableStateOf("17") }
-    var endMin by remember { mutableStateOf("0") }
+    var startMinute by remember { mutableIntStateOf(9 * 60) }
+    var endMinute by remember { mutableIntStateOf(17 * 60) }
+    var daysMask by remember { mutableIntStateOf(31) } // Mon-Fri by default
     var selectedCategories by remember { mutableStateOf(setOf(AppCategory.SOCIAL, AppCategory.GAMES)) }
     var strict by remember { mutableStateOf(false) }
+
+    val dayChips = listOf(
+        1 to "M", 2 to "T", 4 to "W", 8 to "T", 16 to "F", 32 to "S", 64 to "S"
+    )
+
+    fun formatDaysMask(mask: Int): String {
+        if (mask == 127) return "Every day"
+        if (mask == 31) return "Weekdays"
+        if (mask == 96) return "Weekends"
+        val labels = listOf(1 to "Mon", 2 to "Tue", 4 to "Wed", 8 to "Thu", 16 to "Fri", 32 to "Sat", 64 to "Sun")
+        return labels.filter { (bit, _) -> (mask and bit) != 0 }.joinToString(", ") { it.second }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -619,37 +686,52 @@ private fun SchedulesDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)) {
-                        OutlinedTextField(
-                            value = startHour,
-                            onValueChange = { startHour = it.filter(Char::isDigit).take(2) },
-                            label = { Text("From h") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = startMin,
-                            onValueChange = { startMin = it.filter(Char::isDigit).take(2) },
-                            label = { Text("m") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = endHour,
-                            onValueChange = { endHour = it.filter(Char::isDigit).take(2) },
-                            label = { Text("To h") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = endMin,
-                            onValueChange = { endMin = it.filter(Char::isDigit).take(2) },
-                            label = { Text("m") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f)
-                        )
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                TimePickerDialog(
+                                    context,
+                                    { _, h, m -> startMinute = h * 60 + m },
+                                    startMinute / 60,
+                                    startMinute % 60,
+                                    true
+                                ).show()
+                            }
+                        ) {
+                            Text("From ${Formatters.formatTimeOfDay(startMinute)}")
+                        }
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                TimePickerDialog(
+                                    context,
+                                    { _, h, m -> endMinute = h * 60 + m },
+                                    endMinute / 60,
+                                    endMinute % 60,
+                                    true
+                                ).show()
+                            }
+                        ) {
+                            Text("To ${Formatters.formatTimeOfDay(endMinute)}")
+                        }
                     }
+                    Text("Days", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        dayChips.forEach { (bit, label) ->
+                            val selected = (daysMask and bit) != 0
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    val toggled = if (selected) daysMask and bit.inv() else daysMask or bit
+                                    if (toggled != 0) daysMask = toggled
+                                },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    Text("Categories", style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AppCategory.entries.take(6).forEach { cat ->
+                        AppCategory.entries.forEach { cat ->
                             FilterChip(
                                 selected = cat in selectedCategories,
                                 onClick = {
@@ -668,29 +750,25 @@ private fun SchedulesDialog(
                         Text("Strict mode")
                     }
                     Button(
+                        enabled = name.isNotBlank() && selectedCategories.isNotEmpty() && daysMask != 0,
                         onClick = {
-                            val sh = (startHour.toIntOrNull() ?: 9).coerceIn(0, 23)
-                            val sm = (startMin.toIntOrNull() ?: 0).coerceIn(0, 59)
-                            val eh = (endHour.toIntOrNull() ?: 17).coerceIn(0, 23)
-                            val em = (endMin.toIntOrNull() ?: 0).coerceIn(0, 59)
-                            if (name.isNotBlank() && selectedCategories.isNotEmpty()) {
-                                onSave(
-                                    ScheduleBlockEntity(
-                                        name = name.trim(),
-                                        enabled = true,
-                                        startMinuteOfDay = sh * 60 + sm,
-                                        endMinuteOfDay = eh * 60 + em,
-                                        daysOfWeekMask = 127,
-                                        targetCategoriesCsv = selectedCategories.joinToString(",") { it.name },
-                                        strictMode = strict
-                                    )
+                            onSave(
+                                ScheduleBlockEntity(
+                                    name = name.trim(),
+                                    enabled = true,
+                                    startMinuteOfDay = startMinute,
+                                    endMinuteOfDay = endMinute,
+                                    daysOfWeekMask = daysMask,
+                                    targetCategoriesCsv = selectedCategories.joinToString(",") { it.name },
+                                    strictMode = strict
                                 )
-                                creating = false
-                            }
+                            )
+                            creating = false
                         }
                     ) {
-                        Text("Create")
+                        Text("Create schedule")
                     }
+                    DexHairlineDivider()
                 }
 
                 if (schedules.isEmpty() && !creating) {
@@ -712,7 +790,7 @@ private fun SchedulesDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(schedule.name, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "${Formatters.formatTimeOfDay(schedule.startMinuteOfDay)} – ${Formatters.formatTimeOfDay(schedule.endMinuteOfDay)}",
+                                "${Formatters.formatTimeOfDay(schedule.startMinuteOfDay)} – ${Formatters.formatTimeOfDay(schedule.endMinuteOfDay)} · ${formatDaysMask(schedule.daysOfWeekMask)}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

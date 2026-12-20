@@ -123,4 +123,17 @@ class BlockingRuleEvaluatorTest {
         assertTrue(decision is ForegroundDecision.Block)
         assertEquals(BlockReason.WEEKLY_LIMIT_REACHED, (decision as ForegroundDecision.Block).reason)
     }
+
+    @Test
+    fun `temporary block detail includes formatted expiry timestamp`() {
+        val rule = AppRuleEntity(
+            packageName = "com.example.social",
+            temporaryBlockUntilMillis = now + 30 * 60_000L
+        )
+        val decision = BlockingRuleEvaluator.evaluate(baseInput(appRule = rule))
+        assertTrue(decision is ForegroundDecision.Block)
+        val block = decision as ForegroundDecision.Block
+        assertEquals(BlockReason.TEMPORARY_BLOCK, block.reason)
+        assertTrue(block.detail.contains("10:30"))
+    }
 }

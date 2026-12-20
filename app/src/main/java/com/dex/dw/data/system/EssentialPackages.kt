@@ -38,6 +38,21 @@ class EssentialPackages(private val context: Context) {
         return false
     }
 
+    /**
+     * Returns all known essential/system packages exempt from phone-free challenges
+     * and app blocking rules.
+     */
+    fun exemptPackageSet(): Set<String> = buildSet {
+        addAll(staticExemptions)
+        add(context.packageName)
+        add("com.dex.dw")
+        add("com.dex.dw.debug")
+        add("com.android.settings")
+        getDefaultLauncherPackage()?.let(::add)
+        getDefaultDialerPackage()?.let(::add)
+        getCurrentInputMethodPackage()?.let(::add)
+    }
+
     fun getDefaultLauncherPackage(): String? {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val resolveInfo = context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)

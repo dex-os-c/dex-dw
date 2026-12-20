@@ -157,17 +157,26 @@ class AppsViewModel(
 
     fun refresh() {
         viewModelScope.launch {
-            isLoading.value = true
+            if (installedApps.value.isEmpty()) {
+                isLoading.value = true
+            }
             try {
-                usageRepository.syncRecentDays(daysBack = 7)
+                usageRepository.syncTodayIfStale(minIntervalMs = 30_000L)
                 val list = usageRepository.getInstalledAppsWithOverrides(includeSystemApps.value)
                 installedApps.value = list
 
-                val loadedIcons = mutableMapOf<String, ImageBitmap?>()
+                val existingIcons = iconsMap.value
+                val loadedIcons = existingIcons.toMutableMap()
+                var changed = false
                 for (app in list) {
-                    loadedIcons[app.packageName] = installedAppsProvider.getAppIcon(app.packageName)
+                    if (!loadedIcons.containsKey(app.packageName)) {
+                        loadedIcons[app.packageName] = installedAppsProvider.getAppIcon(app.packageName)
+                        changed = true
+                    }
                 }
-                iconsMap.value = loadedIcons
+                if (changed || existingIcons.isEmpty()) {
+                    iconsMap.value = loadedIcons
+                }
             } finally {
                 isLoading.value = false
             }

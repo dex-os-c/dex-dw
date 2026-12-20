@@ -14,7 +14,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -85,16 +88,25 @@ class FocusViewModel(
         viewModelScope.launch {
             focusRepository.ensureBuiltInProfiles()
             focusRepository.reconcileAfterRestart()
-            while (isActive) {
-                tickerNow.value = System.currentTimeMillis()
-                delay(1_000L)
-            }
+        }
+        // Only tick every 1 second while a focus or break phase is actively running.
+        viewModelScope.launch {
+            focusRepository.observeActiveSession()
+                .map { it?.status == "RUNNING" || it?.status == "BREAK" }
+                .distinctUntilChanged()
+                .collectLatest { shouldTick ->
+                    while (shouldTick && isActive) {
+                        tickerNow.value = System.currentTimeMillis()
+                        delay(1_000L)
+                    }
+                }
         }
     }
 
     fun startFocus(context: Context, profile: FocusProfileEntity) {
         viewModelScope.launch {
             focusRepository.startSession(profile)
+            tickerNow.value = System.currentTimeMillis()
             FocusTimerService.start(context, FocusTimerService.ACTION_START)
         }
     }
@@ -104,23 +116,16 @@ class FocusViewModel(
     }
 
     fun resumeFocus(context: Context) {
+        tickerNow.value = System.currentTimeMillis()
         FocusTimerService.start(context, FocusTimerService.ACTION_RESUME)
     }
 
     fun stopFocus(context: Context) {
-        viewModelScope.launch {
-            focusRepository.cancelActiveSession()
-            FocusTimerService.start(context, FocusTimerService.ACTION_STOP)
-            gamificationRepository.refreshAchievements()
-        }
+        FocusTimerService.start(context, FocusTimerService.ACTION_STOP)
     }
 
     fun skipBreak(context: Context) {
-        viewModelScope.launch {
-            focusRepository.finishBreakPhase()
-            FocusTimerService.start(context, FocusTimerService.ACTION_SKIP_BREAK)
-            gamificationRepository.refreshAchievements()
-        }
+        FocusTimerService.start(context, FocusTimerService.ACTION_SKIP_BREAK)
     }
 
     fun createProfile(

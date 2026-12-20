@@ -3,11 +3,13 @@ package com.dex.dw.ui.insights
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,12 +25,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dex.dw.core.designsystem.DexEmptyState
@@ -37,6 +45,7 @@ import com.dex.dw.core.designsystem.DexHairlineDivider
 import com.dex.dw.core.designsystem.DexMetricColumn
 import com.dex.dw.core.designsystem.DexProgressBar
 import com.dex.dw.core.designsystem.DexSectionHeader
+import com.dex.dw.core.designsystem.DexStatusChip
 import com.dex.dw.core.designsystem.DexTheme
 import com.dex.dw.core.designsystem.StatusTone
 import com.dex.dw.core.util.Formatters
@@ -47,6 +56,7 @@ import com.dex.dw.domain.model.MetricValue
 fun InsightsScreen(viewModel: InsightsViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var selectedBarIndex by remember(state.selectedRange) { mutableIntStateOf(-1) }
 
     val csvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
@@ -156,20 +166,76 @@ fun InsightsScreen(viewModel: InsightsViewModel) {
                     DexHairlineDivider()
 
                     Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
-                        Text(
-                            text = "Daily screen time",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Spacer(modifier = Modifier.height(DexTheme.spacing.sm))
-                        DailyUsageBarChart(
-                            days = snap.dailyTrend,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp)
-                        )
-                        Spacer(modifier = Modifier.height(DexTheme.spacing.xs))
+                        val selectedDay = snap.dailyTrend.getOrNull(selectedBarIndex)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Daily screen time",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = if (selectedDay != null) {
+                                    "${Formatters.formatShortDateKey(selectedDay.dateKey)}: ${Formatters.formatDuration(selectedDay.totalForegroundMillis)}"
+                                } else {
+                                    "Tap bar for detail"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selectedDay != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(DexTheme.spacing.sm))
+                        val maxMs = maxOf(
+                            snap.dailyTrend.maxOf { it.totalForegroundMillis },
+                            snap.dailyTrend.maxOf { it.dailyGoalMinutes * 60_000L },
+                            60_000L
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .width(38.dp)
+                                    .fillMaxHeight(),
+                                verticalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = Formatters.formatDuration(maxMs),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = Formatters.formatDuration(maxMs / 2L),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "0m",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            DailyUsageBarChart(
+                                days = snap.dailyTrend,
+                                maxValMillis = maxMs,
+                                selectedIndex = selectedBarIndex,
+                                onSelectIndex = { selectedBarIndex = it },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(DexTheme.spacing.xs))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 44.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
@@ -178,7 +244,7 @@ fun InsightsScreen(viewModel: InsightsViewModel) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "Dashed line = daily goal",
+                                text = "Dashed line = goal",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -187,6 +253,39 @@ fun InsightsScreen(viewModel: InsightsViewModel) {
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                    }
+                }
+            }
+
+            if (state.topApps.isNotEmpty()) {
+                item { DexSectionHeader(title = "Top apps") }
+                item {
+                    DexGroupedSurface {
+                        Column(
+                            modifier = Modifier.padding(DexTheme.spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)
+                        ) {
+                            state.topApps.forEach { app ->
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            "${app.appName} (${app.launchCount})",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            "${Formatters.formatDuration(app.totalMillis)} · ${(app.shareFraction * 100).toInt()}%",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    DexProgressBar(progress = app.shareFraction)
+                                }
+                            }
                         }
                     }
                 }
@@ -246,6 +345,42 @@ fun InsightsScreen(viewModel: InsightsViewModel) {
             }
         }
 
+        if (state.recentInterventions.isNotEmpty()) {
+            item { DexSectionHeader(title = "Recent mindful pauses") }
+            item {
+                DexGroupedSurface {
+                    state.recentInterventions.forEachIndexed { index, log ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(log.appName, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${log.intention} · ${Formatters.formatTimestamp(log.timestampMillis)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            DexStatusChip(
+                                text = when (log.outcome) {
+                                    "RETURNED_HOME" -> "Resisted"
+                                    "PROCEEDED" -> "Opened"
+                                    else -> log.outcome
+                                },
+                                tone = if (log.outcome == "RETURNED_HOME") StatusTone.SUCCESS else StatusTone.NEUTRAL
+                            )
+                        }
+                        if (index < state.recentInterventions.lastIndex) DexHairlineDivider()
+                    }
+                }
+            }
+        }
+
         item { DexSectionHeader(title = "Export") }
         item {
             DexGroupedSurface {
@@ -273,38 +408,58 @@ fun InsightsScreen(viewModel: InsightsViewModel) {
 @Composable
 private fun DailyUsageBarChart(
     days: List<DailyDeviceStatsEntity>,
+    maxValMillis: Long,
+    selectedIndex: Int,
+    onSelectIndex: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val barColor = DexTheme.semantic.chartPrimary
     val overGoalColor = DexTheme.semantic.warning
     val goalLineColor = MaterialTheme.colorScheme.outline
+    val selectedColor = MaterialTheme.colorScheme.onBackground
 
-    Canvas(modifier = modifier) {
+    val chartSummary = remember(days) {
+        if (days.isEmpty()) "No usage data"
+        else "Screen time chart with ${days.size} days, peak ${Formatters.formatDuration(days.maxOf { it.totalForegroundMillis })}"
+    }
+
+    Canvas(
+        modifier = modifier
+            .semantics { contentDescription = chartSummary }
+            .pointerInput(days) {
+                detectTapGestures { offset ->
+                    if (days.isNotEmpty() && size.width > 0) {
+                        val idx = ((offset.x / size.width.toFloat()) * days.size)
+                            .toInt()
+                            .coerceIn(0, days.lastIndex)
+                        onSelectIndex(idx)
+                    }
+                }
+            }
+    ) {
         if (days.isEmpty()) return@Canvas
-        val maxVal = maxOf(
-            days.maxOf { it.totalForegroundMillis }.toFloat(),
-            days.maxOf { it.dailyGoalMinutes * 60_000L }.toFloat(),
-            60_000f
-        )
+        val maxVal = maxValMillis.toFloat().coerceAtLeast(60_000f)
 
         val avgGoalMs = days.map { it.dailyGoalMinutes * 60_000L }.average().toFloat()
         val goalY = size.height * (1f - (avgGoalMs / maxVal).coerceIn(0f, 1f))
 
-        val dashWidth = 10f
+        val dashPx = 5.dp.toPx()
+        val strokePx = 1.dp.toPx()
         var x = 0f
         while (x < size.width) {
             drawLine(
                 color = goalLineColor,
                 start = Offset(x, goalY),
-                end = Offset((x + dashWidth).coerceAtMost(size.width), goalY),
-                strokeWidth = 2f
+                end = Offset((x + dashPx).coerceAtMost(size.width), goalY),
+                strokeWidth = strokePx
             )
-            x += dashWidth * 2f
+            x += dashPx * 2f
         }
 
         val count = days.size
         val slotWidth = size.width / count
-        val barWidth = (slotWidth * 0.58f).coerceIn(6f, 40f)
+        val barWidth = (slotWidth * 0.58f).coerceIn(3.dp.toPx(), 22.dp.toPx())
+        val cornerPx = 3.dp.toPx()
 
         days.forEachIndexed { index, day ->
             val ratio = (day.totalForegroundMillis.toFloat() / maxVal).coerceIn(0f, 1f)
@@ -312,13 +467,18 @@ private fun DailyUsageBarChart(
             val left = index * slotWidth + (slotWidth - barWidth) / 2f
             val top = size.height - barHeight
             val isOver = day.totalForegroundMillis > day.dailyGoalMinutes * 60_000L
+            val color = when {
+                index == selectedIndex -> selectedColor
+                isOver -> overGoalColor
+                else -> barColor
+            }
 
             if (barHeight > 0f) {
                 drawRoundRect(
-                    color = if (isOver) overGoalColor else barColor,
+                    color = color,
                     topLeft = Offset(left, top),
                     size = Size(barWidth, barHeight),
-                    cornerRadius = CornerRadius(4f, 4f)
+                    cornerRadius = CornerRadius(cornerPx, cornerPx)
                 )
             }
         }

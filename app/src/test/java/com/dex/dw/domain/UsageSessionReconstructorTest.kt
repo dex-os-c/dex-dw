@@ -94,4 +94,25 @@ class UsageSessionReconstructorTest {
 
         assertEquals(MetricValue.Available(2), result.pickupCount)
     }
+
+    @Test
+    fun `overlapping internal activity transition does not split or close session early`() {
+        val events = listOf(
+            RawUsageEvent("com.example.mail", "MainActivity", UsageSessionReconstructor.EVENT_ACTIVITY_RESUMED, dayStart + 10_000L),
+            RawUsageEvent("com.example.mail", "ComposeActivity", UsageSessionReconstructor.EVENT_ACTIVITY_RESUMED, dayStart + 30_000L),
+            RawUsageEvent("com.example.mail", "MainActivity", UsageSessionReconstructor.EVENT_ACTIVITY_PAUSED, dayStart + 31_000L),
+            RawUsageEvent("com.example.mail", "ComposeActivity", UsageSessionReconstructor.EVENT_ACTIVITY_PAUSED, dayStart + 70_000L)
+        )
+
+        val result = UsageSessionReconstructor.reconstructDay(
+            events = events,
+            date = day,
+            zoneId = zone,
+            nowMillis = dayStart + 120_000L
+        )
+
+        assertEquals(60_000L, result.totalForegroundMillis)
+        assertEquals(1, result.sessions.size)
+        assertEquals(1, result.appSummaries.first().launchCount)
+    }
 }

@@ -243,9 +243,9 @@ fun HomeScreen(
                         modifier = Modifier.weight(1f)
                     )
                     DexMetricColumn(
-                        label = "Level ${gamif?.levelProgress?.level ?: 1}",
-                        value = "${gamif?.levelProgress?.totalXp ?: 0}",
-                        supportingText = "XP",
+                        label = "Level",
+                        value = "${gamif?.levelProgress?.level ?: 1}",
+                        supportingText = "${gamif?.levelProgress?.totalXp ?: 0} XP",
                         modifier = Modifier.weight(1f)
                     )
                 }

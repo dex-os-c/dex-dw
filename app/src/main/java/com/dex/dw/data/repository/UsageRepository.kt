@@ -14,8 +14,13 @@ import com.dex.dw.domain.gamification.XpPolicy
 import com.dex.dw.domain.model.AppCategory
 import com.dex.dw.domain.model.InstalledAppInfo
 import com.dex.dw.domain.model.MetricValue
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -29,6 +34,7 @@ data class TodayUsageOverview(
     val allTodayApps: List<DailyAppUsageEntity>
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class UsageRepository(
     private val usageDao: UsageDao,
     private val rulesDao: RulesDao,
@@ -39,12 +45,41 @@ class UsageRepository(
     private val permissionInspector: PermissionInspector
 ) {
 
+    private val syncMutex = Mutex()
+    private val currentDateState = MutableStateFlow(LocalDate.now())
+
+    @Volatile
+    private var lastTodaySyncMillis: Long = 0L
+
+    fun refreshCurrentDate(zoneId: ZoneId = ZoneId.systemDefault()) {
+        val nowDate = LocalDate.now(zoneId)
+        if (currentDateState.value != nowDate) {
+            currentDateState.value = nowDate
+        }
+    }
+
+    /**
+     * Throttled today-only sync for DexMonitorService so rapid window switches
+     * do not repeatedly scan UsageEvents or thrash Room.
+     */
+    suspend fun syncTodayIfStale(
+        minIntervalMs: Long = 45_000L,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (nowMillis - lastTodaySyncMillis < minIntervalMs) {
+            return false
+        }
+        return syncRecentDays(daysBack = 1, zoneId = zoneId, nowMillis = nowMillis)
+    }
+
     suspend fun syncRecentDays(
         daysBack: Int = 7,
         zoneId: ZoneId = ZoneId.systemDefault(),
         nowMillis: Long = System.currentTimeMillis()
-    ): Boolean {
-        if (!permissionInspector.hasUsageAccess()) return false
+    ): Boolean = syncMutex.withLock {
+        refreshCurrentDate(zoneId)
+        if (!permissionInspector.hasUsageAccess()) return@withLock false
 
         val prefs = preferencesRepository.snapshot()
         val overrides = rulesDao.getAllAppRules()
@@ -57,7 +92,6 @@ class UsageRepository(
             val dateKey = targetDate.toString()
             val existingStats = usageDao.getDayStats(dateKey)
 
-            // For past days already evaluated and synced well after midnight, avoid redundant queries unless missing
             val isPastDay = targetDate.isBefore(today)
             val dayEndMillis = targetDate.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
             if (isPastDay && existingStats != null && existingStats.goalEvaluated && existingStats.syncedAtMillis >= dayEndMillis) {
@@ -65,6 +99,9 @@ class UsageRepository(
             }
 
             val result = usageStatsReader.readDayUsage(targetDate, zoneId, nowMillis)
+            if (result is MetricValue.PermissionRequired) {
+                return@withLock false
+            }
             if (result is MetricValue.Available) {
                 val day = result.value
                 val appEntities = day.appSummaries.map { summary ->
@@ -82,7 +119,12 @@ class UsageRepository(
                     )
                 }
 
-                val goalMinutes = existingStats?.dailyGoalMinutes ?: prefs.dailyScreenTimeGoalMinutes
+                // Today always reflects the user's current daily goal; past days retain the goal active then.
+                val goalMinutes = if (isPastDay) {
+                    existingStats?.dailyGoalMinutes ?: prefs.dailyScreenTimeGoalMinutes
+                } else {
+                    prefs.dailyScreenTimeGoalMinutes
+                }
                 val shouldEvaluateGoal = isPastDay && day.totalForegroundMillis > 0L
                 val goalMet = shouldEvaluateGoal && day.totalForegroundMillis <= goalMinutes.toLong() * 60_000L
 
@@ -98,6 +140,10 @@ class UsageRepository(
                 )
                 usageDao.replaceDayUsage(statsEntity, appEntities)
 
+                if (!isPastDay) {
+                    lastTodaySyncMillis = nowMillis
+                }
+
                 if (shouldEvaluateGoal && goalMet) {
                     gamificationDao.insertXpIgnore(
                         XpTransactionEntity(
@@ -112,46 +158,53 @@ class UsageRepository(
                 }
             }
         }
-        return true
+        true
     }
 
     fun observeTodayOverview(zoneId: ZoneId = ZoneId.systemDefault()): Flow<TodayUsageOverview> {
-        val todayKey = LocalDate.now(zoneId).toString()
-        return combine(
-            usageDao.observeDayStats(todayKey),
-            usageDao.observeAppUsageForDay(todayKey),
-            preferencesRepository.preferencesFlow
-        ) { stats, apps, prefs ->
-            val hasPerm = permissionInspector.hasUsageAccess()
-            val pickupValue: MetricValue<Int> = when {
-                !hasPerm -> MetricValue.PermissionRequired
-                stats == null -> MetricValue.Available(0)
-                !stats.pickupsAvailable || stats.pickupCount == null ->
-                    MetricValue.Unavailable("Unavailable on this OS")
-                else -> MetricValue.Available(stats.pickupCount)
+        refreshCurrentDate(zoneId)
+        return currentDateState.flatMapLatest { today ->
+            val todayKey = today.toString()
+            combine(
+                usageDao.observeDayStats(todayKey),
+                usageDao.observeAppUsageForDay(todayKey),
+                preferencesRepository.preferencesFlow
+            ) { stats, apps, prefs ->
+                val hasPerm = permissionInspector.hasUsageAccess()
+                val pickupValue: MetricValue<Int> = when {
+                    !hasPerm -> MetricValue.PermissionRequired
+                    stats == null -> MetricValue.Available(0)
+                    !stats.pickupsAvailable || stats.pickupCount == null ->
+                        MetricValue.Unavailable("Unavailable on this OS")
+                    else -> MetricValue.Available(stats.pickupCount)
+                }
+                TodayUsageOverview(
+                    hasUsagePermission = hasPerm,
+                    dateKey = todayKey,
+                    totalForegroundMillis = stats?.totalForegroundMillis ?: 0L,
+                    dailyGoalMinutes = prefs.dailyScreenTimeGoalMinutes,
+                    pickupCount = pickupValue,
+                    topApps = apps.take(5),
+                    allTodayApps = apps
+                )
             }
-            TodayUsageOverview(
-                hasUsagePermission = hasPerm,
-                dateKey = todayKey,
-                totalForegroundMillis = stats?.totalForegroundMillis ?: 0L,
-                dailyGoalMinutes = prefs.dailyScreenTimeGoalMinutes,
-                pickupCount = pickupValue,
-                topApps = apps.take(5),
-                allTodayApps = apps
-            )
         }
     }
 
     fun observeStatsForDays(days: Int, zoneId: ZoneId = ZoneId.systemDefault()): Flow<List<DailyDeviceStatsEntity>> {
-        val end = LocalDate.now(zoneId)
-        val start = end.minusDays((days - 1).coerceAtLeast(0).toLong())
-        return usageDao.observeStatsRange(start.toString(), end.toString())
+        refreshCurrentDate(zoneId)
+        return currentDateState.flatMapLatest { end ->
+            val start = end.minusDays((days - 1).coerceAtLeast(0).toLong())
+            usageDao.observeStatsRange(start.toString(), end.toString())
+        }
     }
 
     fun observeAppUsageForDays(days: Int, zoneId: ZoneId = ZoneId.systemDefault()): Flow<List<DailyAppUsageEntity>> {
-        val end = LocalDate.now(zoneId)
-        val start = end.minusDays((days - 1).coerceAtLeast(0).toLong())
-        return usageDao.observeAppUsageRange(start.toString(), end.toString())
+        refreshCurrentDate(zoneId)
+        return currentDateState.flatMapLatest { end ->
+            val start = end.minusDays((days - 1).coerceAtLeast(0).toLong())
+            usageDao.observeAppUsageRange(start.toString(), end.toString())
+        }
     }
 
     suspend fun getInstalledAppsWithOverrides(includeSystemApps: Boolean = false): List<InstalledAppInfo> {

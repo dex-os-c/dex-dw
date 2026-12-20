@@ -72,6 +72,9 @@ interface UsageDao {
     @Query("SELECT COALESCE(SUM(foregroundMillis), 0) FROM daily_app_usage WHERE packageName = :packageName AND dateKey BETWEEN :startDateKey AND :endDateKey")
     suspend fun getPackageUsageInRange(packageName: String, startDateKey: String, endDateKey: String): Long
 
+    @Query("UPDATE daily_app_usage SET categoryName = :categoryName WHERE packageName = :packageName")
+    suspend fun updateCategoryForPackage(packageName: String, categoryName: String)
+
     @Query("DELETE FROM daily_app_usage")
     suspend fun clearAllAppUsage()
 

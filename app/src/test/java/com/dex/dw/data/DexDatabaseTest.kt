@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], application = android.app.Application::class)
 class DexDatabaseTest {
 
     private lateinit var db: DexDatabase
@@ -95,5 +95,27 @@ class DexDatabaseTest {
         assertNotNull(loaded)
         assertEquals(45, loaded!!.dailyLimitMinutes)
         assertEquals(10, loaded.mindfulDelaySeconds)
+    }
+
+    @Test
+    fun `updateCategoryForPackage updates existing historical rows`() = runTest {
+        val stats = DailyDeviceStatsEntity(
+            dateKey = "2026-12-19",
+            totalForegroundMillis = 1200_000L,
+            pickupCount = 5,
+            pickupsAvailable = true,
+            dailyGoalMinutes = 180,
+            goalEvaluated = true,
+            goalMet = true,
+            syncedAtMillis = 1000L
+        )
+        val apps = listOf(
+            DailyAppUsageEntity("2026-12-19", "com.example.video", 1200_000L, 4, 2000L, "OTHER")
+        )
+        db.usageDao().replaceDayUsage(stats, apps)
+        db.usageDao().updateCategoryForPackage("com.example.video", "ENTERTAINMENT")
+
+        val updated = db.usageDao().getAppUsageForDay("2026-12-19")
+        assertEquals("ENTERTAINMENT", updated.first().categoryName)
     }
 }
