@@ -169,7 +169,7 @@ fun DexAppScaffold(factory: DexViewModelFactory) {
                                         label = "navIconScale"
                                     )
                                     Icon(
-                                        imageVector = dest.icon,
+                                        imageVector = if (selected) dest.selectedIcon else dest.icon,
                                         contentDescription = dest.label,
                                         modifier = Modifier.graphicsLayer {
                                             scaleX = iconScale

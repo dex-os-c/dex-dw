@@ -2,6 +2,9 @@ package com.dex.dw.ui.insights
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +27,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dex.dw.core.designsystem.DexEmptyState
+import com.dex.dw.core.designsystem.DexEnterItem
 import com.dex.dw.core.designsystem.DexGroupedSurface
 import com.dex.dw.core.designsystem.DexHairlineDivider
 import com.dex.dw.core.designsystem.DexMetricColumn
@@ -76,16 +81,18 @@ fun InsightsScreen(viewModel: InsightsViewModel) {
         verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)
-            ) {
-                InsightsRange.entries.forEach { range ->
-                    FilterChip(
-                        selected = state.selectedRange == range,
-                        onClick = { viewModel.selectRange(range) },
-                        label = { Text(range.label) }
-                    )
+            DexEnterItem(index = 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)
+                ) {
+                    InsightsRange.entries.forEach { range ->
+                        FilterChip(
+                            selected = state.selectedRange == range,
+                            onClick = { viewModel.selectRange(range) },
+                            label = { Text(range.label) }
+                        )
+                    }
                 }
             }
         }
@@ -383,20 +390,22 @@ fun InsightsScreen(viewModel: InsightsViewModel) {
 
         item { DexSectionHeader(title = "Export") }
         item {
-            DexGroupedSurface {
-                Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
-                    Text(
-                        "Save your local screen-time, focus, and challenge records as CSV or JSON.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(DexTheme.spacing.sm))
-                    Row(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)) {
-                        OutlinedButton(onClick = { csvLauncher.launch("dex-dw-report.csv") }) {
-                            Text("Export CSV")
-                        }
-                        OutlinedButton(onClick = { jsonLauncher.launch("dex-dw-report.json") }) {
-                            Text("Export JSON")
+            DexEnterItem(index = 1) {
+                DexGroupedSurface {
+                    Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
+                        Text(
+                            "Save your local screen-time, focus, and challenge records as CSV or JSON.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(DexTheme.spacing.sm))
+                        Row(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)) {
+                            OutlinedButton(onClick = { csvLauncher.launch("dex-dw-report.csv") }) {
+                                Text("Export CSV")
+                            }
+                            OutlinedButton(onClick = { jsonLauncher.launch("dex-dw-report.json") }) {
+                                Text("Export JSON")
+                            }
                         }
                     }
                 }
@@ -421,6 +430,12 @@ private fun DailyUsageBarChart(
     val chartSummary = remember(days) {
         if (days.isEmpty()) "No usage data"
         else "Screen time chart with ${days.size} days, peak ${Formatters.formatDuration(days.maxOf { it.totalForegroundMillis })}"
+    }
+
+    val grow = remember { Animatable(0f) }
+    LaunchedEffect(days) {
+        grow.snapTo(0f)
+        grow.animateTo(1f, tween(durationMillis = 750, easing = FastOutSlowInEasing))
     }
 
     Canvas(
@@ -459,11 +474,11 @@ private fun DailyUsageBarChart(
         val count = days.size
         val slotWidth = size.width / count
         val barWidth = (slotWidth * 0.58f).coerceIn(3.dp.toPx(), 22.dp.toPx())
-        val cornerPx = 3.dp.toPx()
+        val cornerPx = 5.dp.toPx()
 
         days.forEachIndexed { index, day ->
             val ratio = (day.totalForegroundMillis.toFloat() / maxVal).coerceIn(0f, 1f)
-            val barHeight = ratio * size.height
+            val barHeight = ratio * size.height * grow.value
             val left = index * slotWidth + (slotWidth - barWidth) / 2f
             val top = size.height - barHeight
             val isOver = day.totalForegroundMillis > day.dailyGoalMinutes * 60_000L

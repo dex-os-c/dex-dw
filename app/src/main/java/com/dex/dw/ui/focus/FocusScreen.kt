@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -51,10 +52,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dex.dw.core.designsystem.DexEmptyState
+import com.dex.dw.core.designsystem.DexEnterItem
 import com.dex.dw.core.designsystem.DexGroupedSurface
 import com.dex.dw.core.designsystem.DexHairlineDivider
 import com.dex.dw.core.designsystem.DexMetricColumn
-import com.dex.dw.core.designsystem.DexProgressBar
+import com.dex.dw.core.designsystem.DexRing
 import com.dex.dw.core.designsystem.DexSectionHeader
 import com.dex.dw.core.designsystem.DexStatusChip
 import com.dex.dw.core.designsystem.DexTheme
@@ -101,102 +103,117 @@ fun FocusScreen(viewModel: FocusViewModel) {
         verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
     ) {
         item {
-            val active = state.activeSession
-            DexGroupedSurface {
-                if (active != null) {
-                    val isBreak = active.status == "BREAK"
-                    val isPaused = active.status == "PAUSED"
-                    val totalPhaseMillis = if (isBreak) {
-                        val profile = state.profiles.firstOrNull { it.id == active.profileId }
-                        ((profile?.breakMinutes ?: 5).toLong() * 60_000L).coerceAtLeast(1L)
-                    } else {
-                        active.plannedFocusMillis.coerceAtLeast(1L)
-                    }
-                    val progress = 1f - (state.remainingMillis.toFloat() / totalPhaseMillis.toFloat()).coerceIn(0f, 1f)
-
-                    Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(active.profileName, style = MaterialTheme.typography.titleMedium)
-                            DexStatusChip(
-                                text = when {
-                                    isBreak -> "Break"
-                                    isPaused -> "Paused"
-                                    else -> "Running"
-                                },
-                                tone = if (isBreak) StatusTone.INFO else StatusTone.PRIMARY
-                            )
+            DexEnterItem(index = 0) {
+                val active = state.activeSession
+                DexGroupedSurface {
+                    if (active != null) {
+                        val isBreak = active.status == "BREAK"
+                        val isPaused = active.status == "PAUSED"
+                        val totalPhaseMillis = if (isBreak) {
+                            val profile = state.profiles.firstOrNull { it.id == active.profileId }
+                            ((profile?.breakMinutes ?: 5).toLong() * 60_000L).coerceAtLeast(1L)
+                        } else {
+                            active.plannedFocusMillis.coerceAtLeast(1L)
                         }
-                        Spacer(modifier = Modifier.height(DexTheme.spacing.xs))
-                        Text(
-                            text = Formatters.formatCountdown(state.remainingMillis),
-                            style = MaterialTheme.typography.displayLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(DexTheme.spacing.sm))
-                        DexProgressBar(progress = progress)
-                        Spacer(modifier = Modifier.height(DexTheme.spacing.md))
+                        val progress = 1f - (state.remainingMillis.toFloat() / totalPhaseMillis.toFloat()).coerceIn(0f, 1f)
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)) {
-                            if (isBreak) {
-                                Button(onClick = { viewModel.skipBreak(context) }) {
-                                    Text("Finish break")
+                        Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(active.profileName, style = MaterialTheme.typography.titleMedium)
+                                DexStatusChip(
+                                    text = when {
+                                        isBreak -> "Break"
+                                        isPaused -> "Paused"
+                                        else -> "Running"
+                                    },
+                                    tone = if (isBreak) StatusTone.INFO else StatusTone.PRIMARY
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(DexTheme.spacing.sm))
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                DexRing(
+                                    progress = progress,
+                                    tone = if (isBreak) StatusTone.INFO else StatusTone.PRIMARY,
+                                    ringSize = 220.dp,
+                                    strokeWidth = 16.dp
+                                ) {
+                                    Text(
+                                        text = Formatters.formatCountdown(state.remainingMillis),
+                                        style = MaterialTheme.typography.displayLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
                                 }
-                            } else {
-                                if (isPaused) {
-                                    Button(onClick = { viewModel.resumeFocus(context) }) {
-                                        Text("Resume")
+                            }
+                            Spacer(modifier = Modifier.height(DexTheme.spacing.md))
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)) {
+                                if (isBreak) {
+                                    Button(onClick = { viewModel.skipBreak(context) }) {
+                                        Text("Finish break")
                                     }
                                 } else {
-                                    OutlinedButton(onClick = { viewModel.pauseFocus(context) }) {
-                                        Text("Pause")
+                                    if (isPaused) {
+                                        Button(onClick = { viewModel.resumeFocus(context) }) {
+                                            Text("Resume")
+                                        }
+                                    } else {
+                                        OutlinedButton(onClick = { viewModel.pauseFocus(context) }) {
+                                            Text("Pause")
+                                        }
                                     }
-                                }
-                                OutlinedButton(onClick = { viewModel.stopFocus(context) }) {
-                                    Text("End")
+                                    OutlinedButton(onClick = { viewModel.stopFocus(context) }) {
+                                        Text("End")
+                                    }
                                 }
                             }
                         }
+                        DexHairlineDivider()
                     }
-                    DexHairlineDivider()
-                }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(DexTheme.spacing.md),
-                    horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
-                ) {
-                    DexMetricColumn(
-                        label = "Today",
-                        value = Formatters.formatDuration(state.todayFocusMillis),
-                        modifier = Modifier.weight(1f)
-                    )
-                    DexMetricColumn(
-                        label = "Completed",
-                        value = "${state.completedCount}",
-                        supportingText = "${state.totalFocusMinutes}m total",
-                        modifier = Modifier.weight(1f)
-                    )
-                    DexMetricColumn(
-                        label = "Completion",
-                        value = state.completionRatePercent?.let { "$it%" } ?: "—",
-                        supportingText = if (state.completionRatePercent == null) "No history" else "Rate",
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(DexTheme.spacing.md),
+                        horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
+                    ) {
+                        DexMetricColumn(
+                            label = "Today",
+                            value = Formatters.formatDuration(state.todayFocusMillis),
+                            modifier = Modifier.weight(1f)
+                        )
+                        DexMetricColumn(
+                            label = "Completed",
+                            value = "${state.completedCount}",
+                            supportingText = "${state.totalFocusMinutes}m total",
+                            modifier = Modifier.weight(1f)
+                        )
+                        DexMetricColumn(
+                            label = "Completion",
+                            value = state.completionRatePercent?.let { "$it%" } ?: "—",
+                            supportingText = if (state.completionRatePercent == null) "No history" else "Rate",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
 
         item {
-            DexSectionHeader(
-                title = "Profiles",
-                actionLabel = "New profile",
-                onActionClick = { showCreateProfileSheet = true }
-            )
+            DexEnterItem(index = 1) {
+                DexSectionHeader(
+                    title = "Profiles",
+                    actionLabel = "New profile",
+                    onActionClick = { showCreateProfileSheet = true }
+                )
+            }
         }
 
         if (state.activeSession != null) {
@@ -210,17 +227,19 @@ fun FocusScreen(viewModel: FocusViewModel) {
         }
 
         item {
-            DexGroupedSurface {
-                state.profiles.forEachIndexed { index, profile ->
-                    FocusProfileRow(
-                        profile = profile,
-                        hasActiveSession = state.activeSession != null,
-                        onStart = { startWithContextualPermission(profile) },
-                        onDelete = if (!profile.isBuiltIn) {
-                            { viewModel.deleteCustomProfile(profile.id) }
-                        } else null
-                    )
-                    if (index < state.profiles.lastIndex) DexHairlineDivider()
+            DexEnterItem(index = 2) {
+                DexGroupedSurface {
+                    state.profiles.forEachIndexed { index, profile ->
+                        FocusProfileRow(
+                            profile = profile,
+                            hasActiveSession = state.activeSession != null,
+                            onStart = { startWithContextualPermission(profile) },
+                            onDelete = if (!profile.isBuiltIn) {
+                                { viewModel.deleteCustomProfile(profile.id) }
+                            } else null
+                        )
+                        if (index < state.profiles.lastIndex) DexHairlineDivider()
+                    }
                 }
             }
         }

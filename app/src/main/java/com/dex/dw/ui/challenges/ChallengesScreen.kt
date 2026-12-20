@@ -48,6 +48,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dex.dw.core.designsystem.DexEmptyState
+import com.dex.dw.core.designsystem.DexEnterItem
 import com.dex.dw.core.designsystem.DexGroupedSurface
 import com.dex.dw.core.designsystem.DexHairlineDivider
 import com.dex.dw.core.designsystem.DexMetricColumn
@@ -161,11 +162,13 @@ fun ChallengesScreen(viewModel: ChallengesViewModel) {
         }
 
         item {
-            DexSectionHeader(
-                title = "Active",
-                actionLabel = "Custom",
-                onActionClick = { showCreateSheet = true }
-            )
+            DexEnterItem(index = 0) {
+                DexSectionHeader(
+                    title = "Active",
+                    actionLabel = "Custom",
+                    onActionClick = { showCreateSheet = true }
+                )
+            }
         }
 
         if (state.activeChallenges.isEmpty()) {
@@ -192,37 +195,39 @@ fun ChallengesScreen(viewModel: ChallengesViewModel) {
 
         item { DexSectionHeader(title = "Templates") }
         item {
-            DexGroupedSurface {
-                state.templates.forEachIndexed { index, template ->
-                    val alreadyActive = state.activeChallenges.any { it.templateKey == template.templateKey }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(template.title, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                template.description,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                "${Formatters.formatMinutes(template.durationMinutes)} · +${template.xpReward} XP",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        TextButton(
-                            enabled = !alreadyActive,
-                            onClick = { viewModel.startTemplate(template) }
+            DexEnterItem(index = 1) {
+                DexGroupedSurface {
+                    state.templates.forEachIndexed { index, template ->
+                        val alreadyActive = state.activeChallenges.any { it.templateKey == template.templateKey }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(if (alreadyActive) "Active" else "Start")
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(template.title, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    template.description,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    "${Formatters.formatMinutes(template.durationMinutes)} · +${template.xpReward} XP",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(
+                                enabled = !alreadyActive,
+                                onClick = { viewModel.startTemplate(template) }
+                            ) {
+                                Text(if (alreadyActive) "Active" else "Start")
+                            }
                         }
+                        if (index < state.templates.lastIndex) DexHairlineDivider()
                     }
-                    if (index < state.templates.lastIndex) DexHairlineDivider()
                 }
             }
         }

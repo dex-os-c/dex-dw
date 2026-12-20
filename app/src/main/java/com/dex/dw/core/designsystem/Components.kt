@@ -114,6 +114,12 @@ fun Modifier.dexEnter(index: Int = 0, offset: Dp = 20.dp): Modifier = composed {
     }
 }
 
+/** Wraps a list item so it fades and lifts in once, staggered by [index]. */
+@Composable
+fun DexEnterItem(index: Int = 0, content: @Composable () -> Unit) {
+    Box(modifier = Modifier.dexEnter(index)) { content() }
+}
+
 /** Counts from zero to [target] on first show and glides to new values afterwards. */
 @Composable
 fun rememberAnimatedLong(target: Long, durationMillis: Int = 900): Long {

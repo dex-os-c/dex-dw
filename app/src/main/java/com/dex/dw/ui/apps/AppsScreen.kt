@@ -64,6 +64,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dex.dw.core.designsystem.DexEmptyState
+import com.dex.dw.core.designsystem.DexEnterItem
 import com.dex.dw.core.designsystem.DexGroupedSurface
 import com.dex.dw.core.designsystem.DexHairlineDivider
 import com.dex.dw.core.designsystem.DexPermissionBanner
@@ -128,72 +129,78 @@ fun AppsScreen(viewModel: AppsViewModel) {
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)
-            ) {
-                OutlinedTextField(
-                    value = state.searchQuery,
-                    onValueChange = viewModel::setSearchQuery,
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("Search apps") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    singleLine = true
-                )
-                IconButton(onClick = { showCategoriesDialog = true }) {
-                    Icon(Icons.Outlined.Category, contentDescription = "Category rules")
-                }
-                IconButton(onClick = { showSchedulesDialog = true }) {
-                    Icon(Icons.Outlined.Schedule, contentDescription = "Schedules")
+            DexEnterItem(index = 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)
+                ) {
+                    OutlinedTextField(
+                        value = state.searchQuery,
+                        onValueChange = viewModel::setSearchQuery,
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("Search apps") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        singleLine = true
+                    )
+                    IconButton(onClick = { showCategoriesDialog = true }) {
+                        Icon(Icons.Outlined.Category, contentDescription = "Category rules")
+                    }
+                    IconButton(onClick = { showSchedulesDialog = true }) {
+                        Icon(Icons.Outlined.Schedule, contentDescription = "Schedules")
+                    }
                 }
             }
         }
 
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)
-            ) {
-                AppFilterMode.entries.forEach { mode ->
+            DexEnterItem(index = 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)
+                ) {
+                    AppFilterMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = state.filterMode == mode,
+                            onClick = { viewModel.setFilterMode(mode) },
+                            label = { Text(mode.label) }
+                        )
+                    }
                     FilterChip(
-                        selected = state.filterMode == mode,
-                        onClick = { viewModel.setFilterMode(mode) },
-                        label = { Text(mode.label) }
+                        selected = state.includeSystemApps,
+                        onClick = { viewModel.setIncludeSystemApps(!state.includeSystemApps) },
+                        label = { Text("System") }
                     )
                 }
-                FilterChip(
-                    selected = state.includeSystemApps,
-                    onClick = { viewModel.setIncludeSystemApps(!state.includeSystemApps) },
-                    label = { Text("System") }
-                )
             }
         }
 
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)
-            ) {
-                FilterChip(
-                    selected = state.selectedCategoryFilter == null,
-                    onClick = { viewModel.setCategoryFilter(null) },
-                    label = { Text("All categories") }
-                )
-                AppCategory.entries.forEach { cat ->
+            DexEnterItem(index = 2) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)
+                ) {
                     FilterChip(
-                        selected = state.selectedCategoryFilter == cat,
-                        onClick = {
-                            viewModel.setCategoryFilter(
-                                if (state.selectedCategoryFilter == cat) null else cat
-                            )
-                        },
-                        label = { Text(cat.displayName) }
+                        selected = state.selectedCategoryFilter == null,
+                        onClick = { viewModel.setCategoryFilter(null) },
+                        label = { Text("All categories") }
                     )
+                    AppCategory.entries.forEach { cat ->
+                        FilterChip(
+                            selected = state.selectedCategoryFilter == cat,
+                            onClick = {
+                                viewModel.setCategoryFilter(
+                                    if (state.selectedCategoryFilter == cat) null else cat
+                                )
+                            },
+                            label = { Text(cat.displayName) }
+                        )
+                    }
                 }
             }
         }

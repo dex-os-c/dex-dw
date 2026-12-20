@@ -46,6 +46,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dex.dw.BuildConfig
+import com.dex.dw.core.designsystem.DexEnterItem
 import com.dex.dw.core.designsystem.DexGroupedSurface
 import com.dex.dw.core.designsystem.DexHairlineDivider
 import com.dex.dw.core.designsystem.DexPermissionBanner
@@ -146,64 +147,68 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
 
         item { DexSectionHeader(title = "Permissions") }
         item {
-            DexGroupedSurface {
-                PermissionRow(
-                    title = "Usage access",
-                    description = "Required for real screen-time stats via UsageStatsManager.",
-                    granted = state.permissions.usageAccessGranted,
-                    onOpen = { viewModel.openSafely(viewModel.usageAccessIntent()) }
-                )
-                DexHairlineDivider()
-                PermissionRow(
-                    title = "App Guard (Accessibility)",
-                    description = "Optional. Detects foreground app switches only; never reads screen text.",
-                    granted = state.permissions.accessibilityEnabled,
-                    onOpen = { viewModel.openSafely(viewModel.accessibilityIntent()) }
-                )
-                DexHairlineDivider()
-                PermissionRow(
-                    title = "Notifications",
-                    description = "Shows focus timer countdown, daily goal, and challenge alerts.",
-                    granted = state.permissions.notificationsGranted,
-                    onOpen = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !state.permissions.notificationsGranted) {
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        } else {
-                            viewModel.openSafely(viewModel.notificationsIntent())
+            DexEnterItem(index = 0) {
+                DexGroupedSurface {
+                    PermissionRow(
+                        title = "Usage access",
+                        description = "Required for real screen-time stats via UsageStatsManager.",
+                        granted = state.permissions.usageAccessGranted,
+                        onOpen = { viewModel.openSafely(viewModel.usageAccessIntent()) }
+                    )
+                    DexHairlineDivider()
+                    PermissionRow(
+                        title = "App Guard (Accessibility)",
+                        description = "Optional. Detects foreground app switches only; never reads screen text.",
+                        granted = state.permissions.accessibilityEnabled,
+                        onOpen = { viewModel.openSafely(viewModel.accessibilityIntent()) }
+                    )
+                    DexHairlineDivider()
+                    PermissionRow(
+                        title = "Notifications",
+                        description = "Shows focus timer countdown, daily goal, and challenge alerts.",
+                        granted = state.permissions.notificationsGranted,
+                        onOpen = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !state.permissions.notificationsGranted) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                viewModel.openSafely(viewModel.notificationsIntent())
+                            }
                         }
-                    }
-                )
-                DexHairlineDivider()
-                PermissionRow(
-                    title = "Battery unrestricted",
-                    description = "Optional. Reduces background termination on strict OEM ROMs.",
-                    granted = state.permissions.batteryOptimizationIgnored,
-                    onOpen = { viewModel.openSafely(viewModel.batteryOptIntent()) }
-                )
+                    )
+                    DexHairlineDivider()
+                    PermissionRow(
+                        title = "Battery unrestricted",
+                        description = "Optional. Reduces background termination on strict OEM ROMs.",
+                        granted = state.permissions.batteryOptimizationIgnored,
+                        onOpen = { viewModel.openSafely(viewModel.batteryOptIntent()) }
+                    )
+                }
             }
         }
 
         item { DexSectionHeader(title = "Appearance") }
         item {
-            DexGroupedSurface {
-                Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
-                    Text("Theme", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(DexTheme.spacing.xs))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)) {
-                        ThemeMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = state.preferences.themeMode == mode,
-                                onClick = { viewModel.setThemeMode(mode) },
-                                label = {
-                                    Text(
-                                        when (mode) {
-                                            ThemeMode.SYSTEM -> "System"
-                                            ThemeMode.LIGHT -> "Light"
-                                            ThemeMode.DARK -> "Dark"
-                                        }
-                                    )
-                                }
-                            )
+            DexEnterItem(index = 1) {
+                DexGroupedSurface {
+                    Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
+                        Text("Theme", style = MaterialTheme.typography.titleMedium)
+                        Spacer(modifier = Modifier.height(DexTheme.spacing.xs))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)) {
+                            ThemeMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = state.preferences.themeMode == mode,
+                                    onClick = { viewModel.setThemeMode(mode) },
+                                    label = {
+                                        Text(
+                                            when (mode) {
+                                                ThemeMode.SYSTEM -> "System"
+                                                ThemeMode.LIGHT -> "Light"
+                                                ThemeMode.DARK -> "Dark"
+                                            }
+                                        )
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -212,136 +217,138 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
 
         item { DexSectionHeader(title = "Goals & blocking") }
         item {
-            DexGroupedSurface {
-                Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
-                    val goalMin = state.preferences.dailyScreenTimeGoalMinutes
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Daily goal", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            Formatters.formatMinutes(goalMin),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
+            DexEnterItem(index = 2) {
+                DexGroupedSurface {
+                    Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
+                        val goalMin = state.preferences.dailyScreenTimeGoalMinutes
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Daily goal", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                Formatters.formatMinutes(goalMin),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = goalMin.toFloat(),
+                            onValueChange = { viewModel.setDailyGoalMinutes(it.toInt()) },
+                            valueRange = 30f..480f,
+                            steps = 14
                         )
-                    }
-                    Slider(
-                        value = goalMin.toFloat(),
-                        onValueChange = { viewModel.setDailyGoalMinutes(it.toInt()) },
-                        valueRange = 30f..480f,
-                        steps = 14
-                    )
-                    Text(
-                        "Range: 30m to 8h in 30m steps.",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                DexHairlineDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Strict mode", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Disables emergency passes across active blocks.",
-                            style = MaterialTheme.typography.bodyMedium,
+                            "Range: 30m to 8h in 30m steps.",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(
-                        checked = state.preferences.strictModeEnabled,
-                        onCheckedChange = { enable ->
-                            if (!enable && state.preferences.strictModeEnabled) {
-                                showDisableStrictConfirm = true
-                            } else {
-                                viewModel.setStrictMode(enable)
-                            }
-                        }
-                    )
-                }
-                DexHairlineDivider()
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(DexTheme.spacing.md)
-                ) {
+                    DexHairlineDivider()
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Emergency access pass", style = MaterialTheme.typography.titleMedium)
+                            Text("Strict mode", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "${state.preferences.emergencyPassMinutes}m pass · ${state.preferences.emergencyCooldownMinutes}m cooldown",
+                                "Disables emergency passes across active blocks.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(
-                            checked = state.preferences.emergencyAccessEnabled,
-                            onCheckedChange = {
-                                viewModel.setEmergencyAccess(
-                                    enabled = it,
-                                    passMinutes = state.preferences.emergencyPassMinutes,
-                                    cooldownMinutes = state.preferences.emergencyCooldownMinutes
-                                )
+                            checked = state.preferences.strictModeEnabled,
+                            onCheckedChange = { enable ->
+                                if (!enable && state.preferences.strictModeEnabled) {
+                                    showDisableStrictConfirm = true
+                                } else {
+                                    viewModel.setStrictMode(enable)
+                                }
                             }
                         )
                     }
-                    if (state.preferences.emergencyAccessEnabled) {
-                        Spacer(modifier = Modifier.height(DexTheme.spacing.xs))
-                        Text("Pass length", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)) {
-                            listOf(2, 5, 10, 15).forEach { min ->
-                                FilterChip(
-                                    selected = state.preferences.emergencyPassMinutes == min,
-                                    onClick = {
-                                        viewModel.setEmergencyAccess(
-                                            true,
-                                            min,
-                                            state.preferences.emergencyCooldownMinutes
-                                        )
-                                    },
-                                    label = { Text("${min}m") }
+                    DexHairlineDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(DexTheme.spacing.md)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Emergency access pass", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${state.preferences.emergencyPassMinutes}m pass · ${state.preferences.emergencyCooldownMinutes}m cooldown",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            Switch(
+                                checked = state.preferences.emergencyAccessEnabled,
+                                onCheckedChange = {
+                                    viewModel.setEmergencyAccess(
+                                        enabled = it,
+                                        passMinutes = state.preferences.emergencyPassMinutes,
+                                        cooldownMinutes = state.preferences.emergencyCooldownMinutes
+                                    )
+                                }
+                            )
                         }
-                        Text("Cooldown", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)) {
-                            listOf(15, 30, 60, 120).forEach { cd ->
-                                FilterChip(
-                                    selected = state.preferences.emergencyCooldownMinutes == cd,
-                                    onClick = {
-                                        viewModel.setEmergencyAccess(
-                                            true,
-                                            state.preferences.emergencyPassMinutes,
-                                            cd
-                                        )
-                                    },
-                                    label = { Text(Formatters.formatMinutes(cd)) }
-                                )
+                        if (state.preferences.emergencyAccessEnabled) {
+                            Spacer(modifier = Modifier.height(DexTheme.spacing.xs))
+                            Text("Pass length", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)) {
+                                listOf(2, 5, 10, 15).forEach { min ->
+                                    FilterChip(
+                                        selected = state.preferences.emergencyPassMinutes == min,
+                                        onClick = {
+                                            viewModel.setEmergencyAccess(
+                                                true,
+                                                min,
+                                                state.preferences.emergencyCooldownMinutes
+                                            )
+                                        },
+                                        label = { Text("${min}m") }
+                                    )
+                                }
+                            }
+                            Text("Cooldown", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)) {
+                                listOf(15, 30, 60, 120).forEach { cd ->
+                                    FilterChip(
+                                        selected = state.preferences.emergencyCooldownMinutes == cd,
+                                        onClick = {
+                                            viewModel.setEmergencyAccess(
+                                                true,
+                                                state.preferences.emergencyPassMinutes,
+                                                cd
+                                            )
+                                        },
+                                        label = { Text(Formatters.formatMinutes(cd)) }
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                DexHairlineDivider()
-                Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
-                    Text("Default mindful pause", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(DexTheme.spacing.xs))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)) {
-                        listOf(3, 5, 10, 15).forEach { sec ->
-                            FilterChip(
-                                selected = state.preferences.defaultMindfulDelaySeconds == sec,
-                                onClick = { viewModel.setDefaultMindfulDelay(sec) },
-                                label = { Text("${sec}s") }
-                            )
+                    DexHairlineDivider()
+                    Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
+                        Text("Default mindful pause", style = MaterialTheme.typography.titleMedium)
+                        Spacer(modifier = Modifier.height(DexTheme.spacing.xs))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)) {
+                            listOf(3, 5, 10, 15).forEach { sec ->
+                                FilterChip(
+                                    selected = state.preferences.defaultMindfulDelaySeconds == sec,
+                                    onClick = { viewModel.setDefaultMindfulDelay(sec) },
+                                    label = { Text("${sec}s") }
+                                )
+                            }
                         }
                     }
                 }
@@ -350,76 +357,80 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
 
         item { DexSectionHeader(title = "Notifications") }
         item {
-            DexGroupedSurface {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Focus session alerts", style = MaterialTheme.typography.titleMedium)
-                    Switch(
-                        checked = state.preferences.focusNotificationsEnabled,
-                        onCheckedChange = {
-                            if (it) requestNotificationIfNeeded()
-                            viewModel.setNotificationPrefs(it, state.preferences.goalAlertNotificationsEnabled)
-                        }
-                    )
-                }
-                DexHairlineDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Goal & challenge alerts", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Checked during background sync (once per day for daily goal).",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+            DexEnterItem(index = 3) {
+                DexGroupedSurface {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Focus session alerts", style = MaterialTheme.typography.titleMedium)
+                        Switch(
+                            checked = state.preferences.focusNotificationsEnabled,
+                            onCheckedChange = {
+                                if (it) requestNotificationIfNeeded()
+                                viewModel.setNotificationPrefs(it, state.preferences.goalAlertNotificationsEnabled)
+                            }
                         )
                     }
-                    Switch(
-                        checked = state.preferences.goalAlertNotificationsEnabled,
-                        onCheckedChange = {
-                            if (it) requestNotificationIfNeeded()
-                            viewModel.setNotificationPrefs(state.preferences.focusNotificationsEnabled, it)
+                    DexHairlineDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Goal & challenge alerts", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Checked during background sync (once per day for daily goal).",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                    )
+                        Switch(
+                            checked = state.preferences.goalAlertNotificationsEnabled,
+                            onCheckedChange = {
+                                if (it) requestNotificationIfNeeded()
+                                viewModel.setNotificationPrefs(state.preferences.focusNotificationsEnabled, it)
+                            }
+                        )
+                    }
                 }
             }
         }
 
         item { DexSectionHeader(title = "Data & privacy") }
         item {
-            DexGroupedSurface {
-                Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
-                    Text("Offline by design", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        "No INTERNET permission, no ads, no analytics SDKs, and no accounts. All data remains locally on this device.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(DexTheme.spacing.sm))
-                    Row(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)) {
-                        Button(onClick = { showBackupPassDialog = true }) {
-                            Text("Backup")
+            DexEnterItem(index = 4) {
+                DexGroupedSurface {
+                    Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
+                        Text("Offline by design", style = MaterialTheme.typography.titleMedium)
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            "No INTERNET permission, no ads, no analytics SDKs, and no accounts. All data remains locally on this device.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(DexTheme.spacing.sm))
+                        Row(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)) {
+                            Button(onClick = { showBackupPassDialog = true }) {
+                                Text("Backup")
+                            }
+                            OutlinedButton(onClick = { restoreLauncher.launch(arrayOf("application/json", "*/*")) }) {
+                                Text("Restore")
+                            }
                         }
-                        OutlinedButton(onClick = { restoreLauncher.launch(arrayOf("application/json", "*/*")) }) {
-                            Text("Restore")
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(DexTheme.spacing.xs))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)) {
-                        TextButton(onClick = { showClearHistoryConfirm = true }) { Text("Clear history") }
-                        TextButton(onClick = { showResetXpConfirm = true }) { Text("Reset XP") }
-                        TextButton(onClick = { showWipeConfirm = true }) {
-                            Text("Delete all data", color = DexTheme.semantic.danger)
+                        Spacer(modifier = Modifier.height(DexTheme.spacing.xs))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)) {
+                            TextButton(onClick = { showClearHistoryConfirm = true }) { Text("Clear history") }
+                            TextButton(onClick = { showResetXpConfirm = true }) { Text("Reset XP") }
+                            TextButton(onClick = { showWipeConfirm = true }) {
+                                Text("Delete all data", color = DexTheme.semantic.danger)
+                            }
                         }
                     }
                 }
@@ -428,20 +439,22 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
 
         item { DexSectionHeader(title = "About & limitations") }
         item {
-            DexGroupedSurface {
-                Column(
-                    modifier = Modifier.padding(DexTheme.spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        "Dex Digital Wellbeing v${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        "Standard Android apps cannot bypass Enhanced Confirmation Mode, force-stop, or uninstall. Pickups depend on whether the OS emits keyguard unlock events; otherwise they are reported as unavailable. Android retains UsageEvents for ~7-10 days; longer charts accumulate from local syncs.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            DexEnterItem(index = 5) {
+                DexGroupedSurface {
+                    Column(
+                        modifier = Modifier.padding(DexTheme.spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "Dex Digital Wellbeing v${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            "Standard Android apps cannot bypass Enhanced Confirmation Mode, force-stop, or uninstall. Pickups depend on whether the OS emits keyguard unlock events; otherwise they are reported as unavailable. Android retains UsageEvents for ~7-10 days; longer charts accumulate from local syncs.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
