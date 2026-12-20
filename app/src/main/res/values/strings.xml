@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dex DW</string>
+    <string name="app_full_name">Dex Digital Wellbeing</string>
+    <string name="app_tagline">Own Your Time. Own Your Life.</string>
+    <string name="accessibility_service_label">Dex DW App Guard</string>
+    <string name="accessibility_service_description">Detects only which app moves to the foreground so Dex DW can apply your mindful opening pauses, app limits, schedules, and focus-mode blocks. Dex DW never reads screen text, keystrokes, or passwords.</string>
+</resources>

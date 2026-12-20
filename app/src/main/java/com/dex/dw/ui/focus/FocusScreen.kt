@@ -1,0 +1,380 @@
+package com.dex.dw.ui.focus
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dex.dw.core.designsystem.DexEmptyState
+import com.dex.dw.core.designsystem.DexGroupedSurface
+import com.dex.dw.core.designsystem.DexHairlineDivider
+import com.dex.dw.core.designsystem.DexMetricColumn
+import com.dex.dw.core.designsystem.DexProgressBar
+import com.dex.dw.core.designsystem.DexSectionHeader
+import com.dex.dw.core.designsystem.DexStatusChip
+import com.dex.dw.core.designsystem.DexTheme
+import com.dex.dw.core.designsystem.StatusTone
+import com.dex.dw.core.util.Formatters
+import com.dex.dw.data.local.entity.FocusProfileEntity
+import com.dex.dw.domain.model.AppCategory
+
+@Composable
+fun FocusScreen(viewModel: FocusViewModel) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var showCreateProfileDialog by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
+    ) {
+        // Active Timer or Quiet Summary
+        item {
+            val active = state.activeSession
+            DexGroupedSurface {
+                if (active != null) {
+                    val isBreak = active.status == "BREAK"
+                    val isPaused = active.status == "PAUSED"
+                    val totalPhaseMillis = if (isBreak) {
+                        val profile = state.profiles.firstOrNull { it.id == active.profileId }
+                        ((profile?.breakMinutes ?: 5).toLong() * 60_000L).coerceAtLeast(1L)
+                    } else {
+                        active.plannedFocusMillis.coerceAtLeast(1L)
+                    }
+                    val progress = 1f - (state.remainingMillis.toFloat() / totalPhaseMillis.toFloat()).coerceIn(0f, 1f)
+
+                    Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(active.profileName, style = MaterialTheme.typography.titleMedium)
+                            DexStatusChip(
+                                text = when {
+                                    isBreak -> "Break"
+                                    isPaused -> "Paused"
+                                    else -> "Running"
+                                },
+                                tone = if (isBreak) StatusTone.INFO else StatusTone.PRIMARY
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(DexTheme.spacing.xs))
+                        Text(
+                            text = Formatters.formatCountdown(state.remainingMillis),
+                            style = MaterialTheme.typography.displayLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(DexTheme.spacing.sm))
+                        DexProgressBar(progress = progress)
+                        Spacer(modifier = Modifier.height(DexTheme.spacing.md))
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)) {
+                            if (isBreak) {
+                                Button(onClick = { viewModel.skipBreak(context) }) {
+                                    Text("Finish break")
+                                }
+                            } else {
+                                if (isPaused) {
+                                    Button(onClick = { viewModel.resumeFocus(context) }) {
+                                        Text("Resume")
+                                    }
+                                } else {
+                                    OutlinedButton(onClick = { viewModel.pauseFocus(context) }) {
+                                        Text("Pause")
+                                    }
+                                }
+                                OutlinedButton(onClick = { viewModel.stopFocus(context) }) {
+                                    Text("End")
+                                }
+                            }
+                        }
+                    }
+                    DexHairlineDivider()
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(DexTheme.spacing.md),
+                    horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
+                ) {
+                    DexMetricColumn(
+                        label = "Today",
+                        value = Formatters.formatDuration(state.todayFocusMillis),
+                        modifier = Modifier.weight(1f)
+                    )
+                    DexMetricColumn(
+                        label = "Completed",
+                        value = "${state.completedCount}",
+                        supportingText = "${state.totalFocusMinutes}m total",
+                        modifier = Modifier.weight(1f)
+                    )
+                    DexMetricColumn(
+                        label = "Completion",
+                        value = state.completionRatePercent?.let { "$it%" } ?: "—",
+                        supportingText = if (state.completionRatePercent == null) "No history" else "Rate",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        item {
+            DexSectionHeader(
+                title = "Profiles",
+                actionLabel = "New profile",
+                onActionClick = { showCreateProfileDialog = true }
+            )
+        }
+
+        item {
+            DexGroupedSurface {
+                state.profiles.forEachIndexed { index, profile ->
+                    FocusProfileRow(
+                        profile = profile,
+                        hasActiveSession = state.activeSession != null,
+                        onStart = { viewModel.startFocus(context, profile) },
+                        onDelete = if (!profile.isBuiltIn) {
+                            { viewModel.deleteCustomProfile(profile.id) }
+                        } else null
+                    )
+                    if (index < state.profiles.lastIndex) DexHairlineDivider()
+                }
+            }
+        }
+
+        item { DexSectionHeader(title = "Recent sessions") }
+
+        if (state.recentSessions.isEmpty()) {
+            item {
+                DexEmptyState(
+                    icon = Icons.Outlined.Timer,
+                    title = "No sessions yet",
+                    description = "Completed focus sessions are recorded here and award verified XP."
+                )
+            }
+        } else {
+            item {
+                DexGroupedSurface {
+                    val shown = state.recentSessions.take(15)
+                    shown.forEachIndexed { index, session ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(session.profileName, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${Formatters.formatTimestamp(session.startedAtMillis)} · ${Formatters.formatDuration(session.completedFocusMillis)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            DexStatusChip(
+                                text = when (session.status) {
+                                    "COMPLETED" -> "+${session.xpAwarded} XP"
+                                    "CANCELLED" -> "Cancelled"
+                                    else -> session.status
+                                },
+                                tone = when (session.status) {
+                                    "COMPLETED" -> StatusTone.SUCCESS
+                                    "CANCELLED" -> StatusTone.NEUTRAL
+                                    else -> StatusTone.PRIMARY
+                                }
+                            )
+                        }
+                        if (index < shown.lastIndex) DexHairlineDivider()
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateProfileDialog) {
+        CreateFocusProfileDialog(
+            onCreate = { name, focusMin, breakMin, categories, strict ->
+                viewModel.createProfile(name, focusMin, breakMin, categories, strict)
+                showCreateProfileDialog = false
+            },
+            onDismiss = { showCreateProfileDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun FocusProfileRow(
+    profile: FocusProfileEntity,
+    hasActiveSession: Boolean,
+    onStart: () -> Unit,
+    onDelete: (() -> Unit)?
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(profile.name, style = MaterialTheme.typography.titleMedium)
+                if (profile.strictMode) {
+                    DexStatusChip(text = "Strict", tone = StatusTone.WARNING)
+                }
+            }
+            Text(
+                "${profile.focusMinutes}m focus · ${profile.breakMinutes}m break",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onDelete != null) {
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Outlined.Delete, contentDescription = "Delete profile")
+                }
+            }
+            TextButton(
+                onClick = onStart,
+                enabled = !hasActiveSession
+            ) {
+                Text("Start")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CreateFocusProfileDialog(
+    onCreate: (String, Int, Int, Set<AppCategory>, Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var focusMinText by remember { mutableStateOf("40") }
+    var breakMinText by remember { mutableStateOf("10") }
+    var selectedCategories by remember {
+        mutableStateOf(setOf(AppCategory.SOCIAL, AppCategory.GAMES, AppCategory.ENTERTAINMENT))
+    }
+    var strict by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New focus profile") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name") },
+                    placeholder = { Text("Exam prep") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)) {
+                    OutlinedTextField(
+                        value = focusMinText,
+                        onValueChange = { focusMinText = it.filter(Char::isDigit).take(3) },
+                        label = { Text("Focus (min)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = breakMinText,
+                        onValueChange = { breakMinText = it.filter(Char::isDigit).take(2) },
+                        label = { Text("Break (min)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Text("Block categories", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AppCategory.entries.take(6).forEach { cat ->
+                        FilterChip(
+                            selected = cat in selectedCategories,
+                            onClick = {
+                                selectedCategories = if (cat in selectedCategories) {
+                                    selectedCategories - cat
+                                } else {
+                                    selectedCategories + cat
+                                }
+                            },
+                            label = { Text(cat.displayName) }
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = strict, onCheckedChange = { strict = it })
+                    Text("Strict mode (no emergency pass)")
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = name.isNotBlank() && (focusMinText.toIntOrNull() ?: 0) >= 5,
+                onClick = {
+                    onCreate(
+                        name.trim(),
+                        (focusMinText.toIntOrNull() ?: 25).coerceIn(5, 180),
+                        (breakMinText.toIntOrNull() ?: 5).coerceIn(1, 60),
+                        selectedCategories,
+                        strict
+                    )
+                }
+            ) {
+                Text("Create")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

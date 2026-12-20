@@ -1,0 +1,153 @@
+package com.dex.dw.ui.insights
+
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.dex.dw.data.local.DexDatabase
+import com.dex.dw.data.repository.UsageRepository
+import com.dex.dw.data.system.InstalledAppsProvider
+import com.dex.dw.data.system.PermissionInspector
+import com.dex.dw.domain.analytics.AnalyticsSnapshot
+import com.dex.dw.domain.analytics.DataExporter
+import com.dex.dw.domain.analytics.InsightsAnalyzer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+
+enum class InsightsRange(val label: String, val days: Int) {
+    WEEK("7 Days", 7),
+    MONTH("30 Days", 30)
+}
+
+data class InsightsUiState(
+    val hasUsagePermission: Boolean = false,
+    val selectedRange: InsightsRange = InsightsRange.WEEK,
+    val snapshot: AnalyticsSnapshot? = null,
+    val exportMessage: String? = null
+)
+
+class InsightsViewModel(
+    private val usageRepository: UsageRepository,
+    private val database: DexDatabase,
+    private val installedAppsProvider: InstalledAppsProvider,
+    private val permissionInspector: PermissionInspector
+) : ViewModel() {
+
+    private val selectedRange = MutableStateFlow(InsightsRange.WEEK)
+    private val exportMessage = MutableStateFlow<String?>(null)
+    private val snapshot = MutableStateFlow<AnalyticsSnapshot?>(null)
+
+    val uiState: StateFlow<InsightsUiState> = combine(
+        selectedRange,
+        snapshot,
+        exportMessage
+    ) { range, snap, msg ->
+        InsightsUiState(
+            hasUsagePermission = permissionInspector.hasUsageAccess(),
+            selectedRange = range,
+            snapshot = snap,
+            exportMessage = msg
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InsightsUiState())
+
+    init {
+        loadAnalytics(InsightsRange.WEEK)
+    }
+
+    fun selectRange(range: InsightsRange) {
+        selectedRange.value = range
+        loadAnalytics(range)
+    }
+
+    fun clearMessage() {
+        exportMessage.value = null
+    }
+
+    fun loadAnalytics(range: InsightsRange = selectedRange.value) {
+        viewModelScope.launch {
+            usageRepository.syncRecentDays(daysBack = range.days.coerceAtMost(7))
+            val computed = withContext(Dispatchers.IO) {
+                val today = LocalDate.now()
+                val currentStart = today.minusDays((range.days - 1).toLong())
+                val prevEnd = currentStart.minusDays(1)
+                val prevStart = prevEnd.minusDays((range.days - 1).toLong())
+
+                val currentDays = database.usageDao().getStatsRange(currentStart.toString(), today.toString())
+                val prevDays = database.usageDao().getStatsRange(prevStart.toString(), prevEnd.toString())
+                val appRows = database.usageDao().getAppUsageRange(currentStart.toString(), today.toString())
+                val focusSessions = database.focusDao().getAllSessions()
+                    .filter { it.dateKey >= currentStart.toString() && it.dateKey <= today.toString() }
+                val interventions = database.interventionDao().getAll()
+                    .filter { it.dateKey >= currentStart.toString() && it.dateKey <= today.toString() }
+
+                val pkgNames = appRows.map { it.packageName }.toSet()
+                val labels = pkgNames.associateWith { installedAppsProvider.getAppName(it) }
+
+                InsightsAnalyzer.analyze(
+                    recentDays = currentDays,
+                    previousPeriodDays = prevDays,
+                    appUsageInRange = appRows,
+                    focusSessionsInRange = focusSessions,
+                    interventionsInRange = interventions,
+                    appLabels = labels
+                )
+            }
+            snapshot.value = computed
+        }
+    }
+
+    fun exportCsvToUri(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val daily = database.usageDao().getAllDeviceStats()
+                    val apps = database.usageDao().getAllAppUsage()
+                    val csv = DataExporter.toCsv(daily, apps)
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(csv.toByteArray(Charsets.UTF_8))
+                    } ?: error("Could not open destination file")
+                }
+            }
+            exportMessage.value = if (result.isSuccess) {
+                "CSV report exported successfully."
+            } else {
+                "CSV export failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
+            }
+        }
+    }
+
+    fun exportJsonToUri(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val daily = database.usageDao().getAllDeviceStats()
+                    val apps = database.usageDao().getAllAppUsage()
+                    val focus = database.focusDao().getAllSessions()
+                    val challenges = database.challengeDao().getAll()
+                    val json = DataExporter.toJson(
+                        exportedAtMillis = System.currentTimeMillis(),
+                        dailyStats = daily,
+                        appUsage = apps,
+                        focusSessions = focus,
+                        challenges = challenges
+                    )
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: error("Could not open destination file")
+                }
+            }
+            exportMessage.value = if (result.isSuccess) {
+                "JSON report exported successfully."
+            } else {
+                "JSON export failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
+            }
+        }
+    }
+}
