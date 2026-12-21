@@ -72,6 +72,8 @@ ksp {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    implementation(libs.vosk) { exclude(group = "net.java.dev.jna") }
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -113,3 +115,24 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
+
+// Fetch the offline speech model (about 40 MB) once, at build time.
+val voskModel by tasks.registering {
+    val assets = file("src/main/assets")
+    val target = File(assets, "model-en-us")
+    val zip = layout.buildDirectory.file("vosk.zip")
+    outputs.dir(target)
+    doLast {
+        val out = zip.get().asFile.apply { parentFile.mkdirs() }
+        uri("https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip").toURL()
+            .openStream().use { input -> out.outputStream().use { input.copyTo(it) } }
+        copy {
+            from(zipTree(out))
+            into(target)
+            eachFile { path = path.substringAfter('/') }
+            includeEmptyDirs = false
+        }
+        File(target, "uuid").writeText("vosk-small-en-us-0.15")
+    }
+}
+tasks.named("preBuild") { dependsOn(voskModel) }

@@ -58,8 +58,8 @@ class AssistantEngine(private val context: Context) {
         val pm = context.packageManager
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = pm.queryIntentActivities(main, 0)
-            .map { it.loadLabel(pm).toString().lowercase() to it.activityInfo.packageName }
-        val q = name.lowercase()
+            .map { it.loadLabel(pm).toString().lowercase().replace(" ", "") to it.activityInfo.packageName }
+        val q = name.lowercase().replace(" ", "")
         val hit = apps.firstOrNull { it.first == q }
             ?: apps.filter { q.length >= 3 && it.first.startsWith(q) }.singleOrNull()
             ?: return null

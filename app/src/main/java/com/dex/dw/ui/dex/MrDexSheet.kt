@@ -1,5 +1,6 @@
 package com.dex.dw.ui.dex
 
+import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.ActivityNotFoundException
@@ -84,6 +85,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dex.dw.assistant.AssistantEngine
 import com.dex.dw.core.designsystem.Bento
+import com.dex.dw.service.DexMonitorService
+import com.dex.dw.service.WakeWordService
 import com.dex.dw.core.designsystem.BentoRoundButton
 import com.dex.dw.core.designsystem.DexPose
 import com.dex.dw.core.designsystem.LocalBentoToast
@@ -192,11 +195,31 @@ fun MrDexSheet(
     val context = LocalContext.current
     var micActive by remember { mutableStateOf(false) }
 
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) WakeWordService.start(context)
+        toast(if (granted) "Say \"Hey Dex\"" else "Microphone permission is needed")
+    }
+
     suspend fun reply(raw: String) {
         val t = raw.lowercase()
         chat.busy = true
         chat.mood = DexMood.LISTEN
         delay(700)
+        Regex("(?:turn )?(?:wake word|hey dex) (on|off)").matchEntire(t.trim())?.let {
+            when {
+                it.groupValues[1] == "off" -> {
+                    WakeWordService.stop(context)
+                    chat.say("Wake word is off.")
+                }
+                DexMonitorService.instance == null ->
+                    chat.say("Turn on Dex DW App Guard in Accessibility settings first.")
+                else -> {
+                    chat.say("Starting the wake word. It works while its notification is showing.")
+                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+            return
+        }
         val done = AssistantEngine(context.applicationContext).run(raw)
         if (done != null) {
             chat.say(done)
