@@ -1,14 +1,17 @@
 package com.dex.dw.assistant
 
 import android.Manifest
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.AlarmClock
+import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.Settings
 import com.dex.dw.service.DexMonitorService
@@ -40,11 +43,12 @@ class AssistantEngine(private val context: Context) {
                 start(intent)
             }
             is Step.Settings -> start(Intent(settingsAction(step.page)))
-            is Step.Dial -> withNumber(step.number) {
-                start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", it, null)))
+            is Step.Dial -> withNumber(step.number) { number ->
+                val direct = granted(Manifest.permission.CALL_PHONE)
+                start(Intent(if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
             }
-            is Step.Sms -> withNumber(step.number) {
-                start(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", it, null)).putExtra("sms_body", step.body))
+            is Step.Sms -> withNumber(step.number) { number ->
+                start(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)).putExtra("sms_body", step.body))
             }
             is Step.Web -> start(Intent(Intent.ACTION_VIEW, Uri.parse(step.url)))
             is Step.Torch -> runCatching {
@@ -76,6 +80,28 @@ class AssistantEngine(private val context: Context) {
                 else if (service.scroll(step.down)) null else "nothing to scroll."
             is Step.Global -> if (service == null) needService
                 else if (service.global(step.key)) null else "Android refused that action."
+        }
+    }
+
+    private fun granted(permission: String) =
+        context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    /** Turns a contact name into a number; refuses to guess between different people. */
+    private fun withNumber(who: String, action: (String) -> String?): String? {
+        if (who.all { it.isDigit() || it == '+' }) return action(who)
+        if (!granted(Manifest.permission.READ_CONTACTS)) return "allow Contacts access for Dex DW first."
+        val found = mutableListOf<Pair<String, String>>()
+        context.contentResolver.query(
+            Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(who)),
+            arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER), null, null, null
+        )?.use { while (it.moveToNext()) found += it.getString(0) to it.getString(1) }
+        val exact = found.filter { it.first.equals(who, ignoreCase = true) }
+        val matches = exact.ifEmpty { found }
+        val names = matches.map { it.first }.distinct()
+        return when (names.size) {
+            0 -> "no contact called $who."
+            1 -> action(matches.first().second)
+            else -> "which one: ${names.take(4).joinToString()}?"
         }
     }
 
@@ -120,6 +146,7 @@ class AssistantEngine(private val context: Context) {
     }
 
     private fun settingsAction(page: String) = when (page) {
+        "hotspot" -> "android.settings.TETHER_SETTINGS"
         "wifi", "wi-fi" -> Settings.ACTION_WIFI_SETTINGS
         "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
         "display" -> Settings.ACTION_DISPLAY_SETTINGS

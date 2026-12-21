@@ -124,11 +124,29 @@ class DexMonitorService : AccessibilityService() {
     )
 
     fun tap(label: String): Boolean {
-        fun matches(n: AccessibilityNodeInfo) =
-            listOf(n.text, n.contentDescription).any { it?.toString().equals(label, ignoreCase = true) }
-        var node = find(rootInActiveWindow, ::matches)
+        fun labels(n: AccessibilityNodeInfo) = listOfNotNull(n.text?.toString(), n.contentDescription?.toString())
+        val root = rootInActiveWindow
+        var node = find(root) { n -> labels(n).any { it.equals(label, ignoreCase = true) } }
+            ?: find(root) { n -> labels(n).any { it.contains(label, ignoreCase = true) } }
         while (node != null && !node.isClickable) node = node.parent
         return node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+    }
+
+    /** Visible labels of the current window, without password fields. */
+    fun describeScreen(): String {
+        val lines = mutableListOf<String>()
+        fun walk(n: AccessibilityNodeInfo?) {
+            if (n == null || lines.size >= 80) return
+            val label = (n.text ?: n.contentDescription)?.toString()?.take(60)
+            if (n.isVisibleToUser && !n.isPassword) {
+                if (n.isCheckable) lines += (label ?: "switch") + if (n.isChecked) " [on]" else " [off]"
+                else if (!label.isNullOrBlank()) lines += label
+            }
+            for (i in 0 until n.childCount) walk(n.getChild(i))
+        }
+        val root = rootInActiveWindow
+        walk(root)
+        return "app ${root?.packageName}\n" + lines.joinToString("\n")
     }
 
     fun type(text: String): Boolean {

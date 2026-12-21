@@ -17,14 +17,17 @@ sealed interface Step {
 
 /** Offline rule-based planner. "then" chains steps; returns null unless every part is understood. */
 object CommandParser {
-    private val pages = "wifi|wi-fi|bluetooth|display|sound|battery|location|accessibility|notification|app"
+    private val pages = "hotspot|wifi|wi-fi|bluetooth|display|sound|battery|location|accessibility|notification|app"
 
     fun parse(input: String): List<Step>? {
-        val parts = input.trim().trimEnd('.', '!', '?')
+        val parts = input.trim().trimEnd('.', '!', '?').replace(Regex("\\bthe ", RegexOption.IGNORE_CASE), "")
             .split(Regex("\\s+(?:and )?then\\s+", RegexOption.IGNORE_CASE))
         val steps = parts.map { one(it.trim()) ?: return null }
         return steps.ifEmpty { null }
     }
+
+    private fun compact(who: String) =
+        if (who.matches(Regex("\\+?[\\d -]+"))) who.filter { it.isDigit() || it == '+' } else who
 
     private fun match(s: String, pattern: String) =
         Regex(pattern, RegexOption.IGNORE_CASE).matchEntire(s)?.groupValues
@@ -51,13 +54,11 @@ object CommandParser {
             ?.let { return Step.Web("https://www.google.com/search?q=" + enc(it[1])) }
         match(s, "navigate to (.+)")?.let { return Step.Web("google.navigation:q=" + enc(it[1])) }
         match(s, "(?:open )?($pages) settings")?.let { return Step.Settings(it[1].lowercase()) }
-        match(s, "(?:call|dial) (\\+?[\\d ]{3,})")?.let { return Step.Dial(it[1].replace(" ", "")) }
+        match(s, "(?:call|dial) (.+)")?.let { return Step.Dial(compact(it[1])) }
         val to = "(?:text|sms|message) "
-        (match(s, to + "(\\+?\\d[\\d ]{2,}?) saying (.+)")
+        (match(s, to + "(.+?) saying (.+)")
             ?: match(s, to + "(\\+?\\d[\\d ]{2,}) ([^\\d ].*)"))
-            ?.let { return Step.Sms(it[1].replace(" ", ""), it[2]) }
-        match(s, "(?:text|sms|message) (.+?) saying (.+)")?.let { return Step.Sms(it[1], it[2]) }
-        match(s, "(?:call|dial) (.+)")?.let { return Step.Dial(it[1]) }
+            ?.let { return Step.Sms(compact(it[1]), it[2]) }
         match(s, "(?:tap|click|press)(?: on)? (.+)")?.let { return Step.Tap(it[1]) }
         match(s, "type (.+)")?.let { return Step.Type(it[1]) }
         match(s, "(?:open|launch) (.+)")?.let { return Step.Open(it[1]) }
