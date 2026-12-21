@@ -239,7 +239,7 @@ fun MrDexSheet(
             return
         }
         if (t.trim() == "load model") {
-            chat.say("Pick your .litertlm file.")
+            chat.say("Pick your .task model file.")
             modelPicker.launch(arrayOf("*/*"))
             return
         }

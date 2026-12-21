@@ -20,5 +20,6 @@
 -keep class org.vosk.** { *; }
 -dontwarn java.awt.**
 
-# LiteRT-LM (JNI)
--keep class com.google.ai.edge.litertlm.** { *; }
+# MediaPipe LLM (JNI)
+-keep class com.google.mediapipe.** { *; }
+-dontwarn com.google.mediapipe.**
