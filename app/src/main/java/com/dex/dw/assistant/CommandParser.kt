@@ -56,6 +56,8 @@ object CommandParser {
         (match(s, to + "(\\+?\\d[\\d ]{2,}?) saying (.+)")
             ?: match(s, to + "(\\+?\\d[\\d ]{2,}) ([^\\d ].*)"))
             ?.let { return Step.Sms(it[1].replace(" ", ""), it[2]) }
+        match(s, "(?:text|sms|message) (.+?) saying (.+)")?.let { return Step.Sms(it[1], it[2]) }
+        match(s, "(?:call|dial) (.+)")?.let { return Step.Dial(it[1]) }
         match(s, "(?:tap|click|press)(?: on)? (.+)")?.let { return Step.Tap(it[1]) }
         match(s, "type (.+)")?.let { return Step.Type(it[1]) }
         match(s, "(?:open|launch) (.+)")?.let { return Step.Open(it[1]) }

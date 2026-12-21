@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.os.BatteryManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -199,6 +200,10 @@ fun MrDexSheet(
         toast(if (granted) "Say \"Hey Dex\"" else "Microphone permission is needed")
     }
 
+    val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        toast(if (granted) "Contacts allowed. Send that again." else "I need contacts to call by name")
+    }
+
     suspend fun reply(raw: String) {
         val t = raw.lowercase()
         chat.busy = true
@@ -217,6 +222,13 @@ fun MrDexSheet(
                     micPermission.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }
+            return
+        }
+        if (Regex("\\b(call|dial|text|message|sms)\\b").containsMatchIn(t) &&
+            context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+            chat.say("Allow contacts, then send that again.")
             return
         }
         val done = Assistant(context.applicationContext).handle(raw)

@@ -1,12 +1,15 @@
 package com.dex.dw.assistant
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
 import android.provider.AlarmClock
+import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.Settings
 import com.dex.dw.service.DexMonitorService
 import kotlinx.coroutines.delay
@@ -21,7 +24,7 @@ class AssistantEngine(private val context: Context) {
             val error = execute(step)
             if (error != null) {
                 // An unknown single "open X" may be an in-app request; let the chat handle it.
-                return if (steps.size == 1 && step is Step.Open) null else "Stopped at step ${i + 1}: $error"
+                return if (steps.size == 1 && step is Step.Open) null else if (steps.size == 1) error else "Stopped at step ${i + 1}: $error"
             }
         }
         return "Done, boss."
@@ -37,11 +40,12 @@ class AssistantEngine(private val context: Context) {
                 start(intent)
             }
             is Step.Settings -> start(Intent(settingsAction(step.page)))
-            is Step.Dial -> start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", step.number, null)))
-            is Step.Sms -> start(
-                Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", step.number, null))
-                    .putExtra("sms_body", step.body)
-            )
+            is Step.Dial -> withNumber(step.number) {
+                start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", it, null)))
+            }
+            is Step.Sms -> withNumber(step.number) {
+                start(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", it, null)).putExtra("sms_body", step.body))
+            }
             is Step.Web -> start(Intent(Intent.ACTION_VIEW, Uri.parse(step.url)))
             is Step.Torch -> runCatching {
                 val cameras = context.getSystemService(CameraManager::class.java)
@@ -79,6 +83,29 @@ class AssistantEngine(private val context: Context) {
         val from = DexMonitorService.instance ?: context
         from.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }.exceptionOrNull()?.let { "no app could handle that." }
+
+    /** Runs [action] with a phone number, looking the contact up if [who] is a name. */
+    private fun withNumber(who: String, action: (String) -> String?): String? {
+        if (who.all { it.isDigit() || it in "+ -" }) return action(who)
+        if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            return "Allow contacts first: open Mr. Dex and type the command there."
+        }
+        val found = mutableListOf<Pair<String, String>>()
+        context.contentResolver.query(
+            Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(who)),
+            arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER),
+            null, null,
+            "${Phone.IS_SUPER_PRIMARY} DESC"
+        )?.use { while (it.moveToNext()) found += it.getString(0) to it.getString(1) }
+        val exact = found.filter { it.first.equals(who, ignoreCase = true) }
+        val matches = exact.ifEmpty { found }
+        val names = matches.map { it.first }.distinct()
+        return when (names.size) {
+            0 -> "I found no contact called $who."
+            1 -> action(matches.first().second)
+            else -> "Which one? ${names.take(4).joinToString()}."
+        }
+    }
 
     private fun findApp(name: String): Intent? {
         val pm = context.packageManager

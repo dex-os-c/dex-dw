@@ -68,7 +68,7 @@ class Assistant(private val context: Context) {
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
         const val PROMPT = """You are Mr. Dex, a phone assistant. Reply with JSON {"commands":[],"say":""}.
 commands may only use these forms: open <app>; <wifi|bluetooth|display|sound|battery|location> settings;
-call <number>; text <number> saying <message>; search <query>; youtube <query>; navigate to <place>;
+call <contact name or number>; text <contact name or number> saying <message>; search <query>; youtube <query>; navigate to <place>;
 torch on|off; volume up|down; set timer <n> minutes; tap <visible label>; type <text>;
 scroll up|down; go back; go home; show notifications.
 For questions, leave commands empty and answer briefly in say. If the phone task is impossible with
