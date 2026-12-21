@@ -207,7 +207,6 @@ fun MrDexSheet(
         toast("Now ask me again")
     }
 
-    var spoken by remember { mutableStateOf(false) }
     val voice = remember { TextToSpeech(context.applicationContext) {} }
     DisposableEffect(Unit) { onDispose { voice.shutdown() } }
 
@@ -243,6 +242,11 @@ fun MrDexSheet(
             modelPicker.launch(arrayOf("*/*"))
             return
         }
+        if (t.trim().lowercase() == "test model") {
+            chat.say("Testing the offline model.")
+            chat.say(LocalModel.test(context.applicationContext))
+            return
+        }
         val needed = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)
         if (Regex("\\b(call|dial|text|message|sms)\\b").containsMatchIn(t) &&
             needed.any { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -253,8 +257,7 @@ fun MrDexSheet(
         }
         val done = Assistant(context.applicationContext).handle(raw)
         if (done != null) {
-            if (spoken) voice.speak(done, TextToSpeech.QUEUE_FLUSH, null, "dex")
-            spoken = false
+            voice.speak(done, TextToSpeech.QUEUE_FLUSH, null, "dex")
             chat.say(done)
             return
         }
@@ -319,7 +322,6 @@ fun MrDexSheet(
             micActive = false
             chat.mood = DexMood.IDLE
             if (heard != null) {
-                spoken = true
                 ask(heard)
             } else toast("I did not catch that")
         }

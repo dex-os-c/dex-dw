@@ -16,7 +16,45 @@ object LocalModel {
 
     private fun file(context: Context) = File(context.filesDir, "local.task")
 
-    fun isInstalled(context: Context) = file(context).exists()
+    private const val BUNDLED = "model.task"
+
+    /** True when a model was loaded by hand or ships inside the APK. */
+    fun isAvailable(context: Context) =
+        file(context).exists() || context.assets.list("llm")?.contains(BUNDLED) == true
+
+    private fun unpack(context: Context) {
+        if (file(context).exists()) return
+        val part = File(context.filesDir, "local.part")
+        context.assets.open("llm/$BUNDLED").use { input -> part.outputStream().use { input.copyTo(it) } }
+        check(part.renameTo(file(context)))
+    }
+
+    /** Runs a real generation, so "ready" is proven. */
+    suspend fun test(context: Context): String {
+        val start = System.currentTimeMillis()
+        val reply = chat(context, "Say hello to your boss.") ?: return "Offline model is NOT working."
+        return "Offline model answered in ${(System.currentTimeMillis() - start) / 1000} s: $reply"
+    }
+
+    suspend fun chat(context: Context, question: String): String? =
+        generate(context, PERSONA + question + "\nMr. Dex:")
+            ?.substringBefore("User:")?.trim()?.ifBlank { null }
+
+    private suspend fun generate(context: Context, prompt: String): String? = withContext(Dispatchers.Default) {
+        if (!isAvailable(context)) return@withContext null
+        lock.withLock {
+            runCatching {
+                unpack(context)
+                load(context).generateResponse(prompt)
+            }.getOrNull()
+        }
+    }
+
+    private const val PERSONA = """You are Mr. Dex, a witty, loyal phone butler like Jarvis. Call the user boss.
+Answer in one or two short sentences. If you do not know, say so.
+User: who are you
+Mr. Dex: Mr. Dex, at your service, boss.
+User: """
 
     /** Copies the picked model into app storage and proves that it loads. */
     suspend fun install(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
@@ -47,15 +85,9 @@ object LocalModel {
             .build()
     ).also { engine = it }
 
-    suspend fun command(context: Context, request: String): String? = withContext(Dispatchers.Default) {
-        if (!isInstalled(context)) return@withContext null
-        lock.withLock {
-            runCatching {
-                load(context).generateResponse(PROMPT + request + "\nCommand:")
-                    .trim().lineSequence().first().trim().trim('"', '`')
-            }.getOrNull()
-        }
-    }
+    suspend fun command(context: Context, request: String): String? =
+        generate(context, PROMPT + request + "\nCommand:")
+            ?.trim()?.lineSequence()?.first()?.trim()?.trim('"', '`')
 
     private const val PROMPT = """Turn the request into exactly one command from this list, or NONE.
 open <app>
