@@ -7,6 +7,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
-      - run: chmod +x gradlew && ./gradlew testDebugUnitTest assembleDebug
+      - run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug 2>&1 | tee build.log || {
+            grep -E "^e:|FAILED|error:|went wrong|Exception:" -A2 build.log | head -40 | awk '{printf "%s%%0A",$0}' | sed 's/^/::error::/'
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         with: { name: dex-dw-debug, path: app/build/outputs/apk/debug/*.apk }
