@@ -1,0 +1,19 @@
+package com.dex.dw.assistant
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class CommandParserTest {
+    @Test fun chainsSteps() = assertEquals(
+        listOf(Step.Open("YouTube"), Step.Tap("Search")),
+        CommandParser.parse("open YouTube then tap Search")
+    )
+
+    @Test fun parsesSms() = assertEquals(
+        listOf(Step.Sms("9876543210", "on my way")),
+        CommandParser.parse("text 98765 43210 saying on my way")
+    )
+
+    @Test fun leavesChatAlone() = assertNull(CommandParser.parse("how is my day going?"))
+}
