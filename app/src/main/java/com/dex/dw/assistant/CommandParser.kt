@@ -12,6 +12,7 @@ sealed interface Step {
     data class Toggle(val label: String, val on: Boolean) : Step
     data class Switch(val page: String, val on: Boolean) : Step
     data class Sim(val slot: Int) : Step
+    data class WhatsApp(val who: String, val body: String) : Step
     data class Web(val url: String) : Step
     data class Torch(val on: Boolean) : Step
     data class Volume(val up: Boolean) : Step
@@ -23,7 +24,7 @@ object CommandParser {
     private val pages = "hotspot|wifi|wi-fi|bluetooth|display|sound|battery|location|accessibility|notification|app"
 
     fun parse(input: String): List<Step>? {
-        val parts = input.trim().trimEnd('.', '!', '?').replace(Regex("\\bthe ", RegexOption.IGNORE_CASE), "")
+        val parts = input.trim().replace(Regex(" (please|bro)$", RegexOption.IGNORE_CASE), "").trimEnd('.', '!', '?').replace(Regex("\\bthe ", RegexOption.IGNORE_CASE), "")
             .split(Regex("\\s+(?:and )?then\\s+", RegexOption.IGNORE_CASE))
         val steps = parts.map { one(it.trim()) ?: return null }
         return steps.ifEmpty { null }
@@ -66,7 +67,9 @@ object CommandParser {
             ?.let { return Step.Web("https://www.google.com/search?q=" + enc(it[1])) }
         match(s, "navigate to (.+)")?.let { return Step.Web("google.navigation:q=" + enc(it[1])) }
         match(s, "(?:open )?($pages) settings")?.let { return Step.Settings(it[1].lowercase()) }
-        match(s, "(?:call|dial) (.+)")?.let { return Step.Dial(compact(it[1])) }
+        match(s, "(?:call|dial) (?:my )?(.+)")?.let { return Step.Dial(compact(it[1])) }
+        (match(s, "whatsapp (.+?) saying (.+)") ?: match(s, "(?:message|text) (.+?) on whatsapp saying (.+)"))
+            ?.let { return Step.WhatsApp(compact(it[1]), it[2]) }
         val to = "(?:text|sms|message) "
         (match(s, to + "(.+?) saying (.+)")
             ?: match(s, to + "(\\+?\\d[\\d ]{2,}) ([^\\d ].*)"))

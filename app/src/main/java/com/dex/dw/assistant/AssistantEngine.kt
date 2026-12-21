@@ -63,6 +63,7 @@ class AssistantEngine(private val context: Context) {
                 prefs().edit().putInt("sim", step.slot).apply()
                 null
             }
+            is Step.WhatsApp -> whatsApp(service, step)
             is Step.Web -> start(Intent(Intent.ACTION_VIEW, Uri.parse(step.url)))
             is Step.Torch -> runCatching {
                 val cameras = context.getSystemService(CameraManager::class.java)
@@ -97,6 +98,17 @@ class AssistantEngine(private val context: Context) {
             } else if (service == null) needService
                 else if (service.global(step.key)) null else "Android refused that action."
         }
+    }
+
+    private suspend fun whatsApp(service: DexMonitorService?, step: Step.WhatsApp): String? {
+        var number = ""
+        withNumber(step.who) { number = it.filter(Char::isDigit); null }?.let { return it }
+        if (number.length == 11 && number.startsWith("0")) number = number.drop(1)
+        if (number.length == 10) number = "91$number" // local Indian number
+        val url = Uri.parse("https://wa.me/$number?text=" + Uri.encode(step.body))
+        start(Intent(Intent.ACTION_VIEW, url).setPackage("com.whatsapp"))?.let { return "WhatsApp would not open." }
+        delay(2500)
+        return if (service?.tap("Send") == true) null else "the message is typed; press send yourself."
     }
 
     private fun prefs() = context.getSharedPreferences("dex_assistant", Context.MODE_PRIVATE)

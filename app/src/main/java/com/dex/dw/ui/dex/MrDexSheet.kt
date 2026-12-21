@@ -129,9 +129,8 @@ private class DexChat {
         messages.add(m)
         for (i in 1..t.length) {
             m.text = t.take(i)
-            delay(20)
+            delay(5)
         }
-        delay(500)
         busy = false
         if (mood == DexMood.SPEAK) mood = DexMood.IDLE
     }
@@ -214,7 +213,6 @@ fun MrDexSheet(
         val t = raw.lowercase()
         chat.busy = true
         chat.mood = DexMood.LISTEN
-        delay(700)
         Regex("(?:turn )?(?:wake word|hey dex) (on|off)").matchEntire(t.trim())?.let {
             when {
                 it.groupValues[1] == "off" -> {
@@ -231,7 +229,7 @@ fun MrDexSheet(
             return
         }
         val needed = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)
-        if (Regex("\\b(call|dial|text|message|sms)\\b").containsMatchIn(t) &&
+        if (Regex("\\b(call|dial|text|message|sms|ring|whatsapp|tell)\\b").containsMatchIn(t) &&
             needed.any { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         ) {
             chat.say("Allow contacts and calls, then ask me again.")
@@ -240,11 +238,12 @@ fun MrDexSheet(
         }
         val done = Assistant(context.applicationContext).handle(raw)
         if (done != null) {
-            if (spoken) voice.speak(done, TextToSpeech.QUEUE_FLUSH, null, "dex")
+            if (spoken) voice.speak(done.take(300), TextToSpeech.QUEUE_FLUSH, null, "dex")
             spoken = false
             chat.say(done)
             return
         }
+        spoken = false
         val left = (ctx.goalMinutes - ctx.spentMinutes).coerceAtLeast(0L)
         when {
             Regex("focus|pomodoro|concentrate|timer").containsMatchIn(t) -> {

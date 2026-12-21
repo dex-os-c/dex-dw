@@ -21,6 +21,7 @@ import javax.crypto.spec.GCMParameterSpec
 /** Offline commands first; anything else goes to Gemini, which answers or plans commands. */
 class Assistant(private val context: Context) {
     private val engine = AssistantEngine(context)
+    private val local by lazy { LocalModel(context.assets.open("intent.bin")) }
 
     /** Null only when no API key is set and the text is not an offline command. */
     suspend fun handle(text: String): String? {
@@ -32,6 +33,7 @@ class Assistant(private val context: Context) {
 
     private suspend fun work(text: String): String? {
         engine.run(text)?.let { return it }
+        local.command(text)?.let { command -> engine.run(command)?.let { return it } }
         val key = GeminiKey.load(context) ?: return null
         val routines = context.getSharedPreferences("dex_routines", Context.MODE_PRIVATE)
         val goal = text.trim().lowercase()
@@ -46,7 +48,9 @@ class Assistant(private val context: Context) {
         repeat(MAX_STEPS) {
             val screen = DexMonitorService.instance?.describeScreen() ?: "unavailable (accessibility is off)"
             val input = "Earlier talk:\n${recent.joinToString("\n")}\nRequest: $text\nDone so far:\n$history\nScreen:\n$screen"
-            val next = runCatching { withContext(Dispatchers.IO) { ask(key, input) } }
+            val image = if (VISUAL.containsMatchIn(text)) DexMonitorService.instance?.screenshot() else null
+            val hard = VISUAL.containsMatchIn(text) || HARD.containsMatchIn(text)
+            val next = runCatching { withContext(Dispatchers.IO) { ask(key, input, hard, image) } }
                 .getOrElse { return "Gemini failed: ${it.message}" }
             val command = next.optString("command")
             if (command.isBlank()) {
@@ -73,14 +77,20 @@ class Assistant(private val context: Context) {
         return "I stopped after $MAX_STEPS steps. Check the screen."
     }
 
-    private fun ask(key: String, text: String): JSONObject =
-        runCatching { ask(key, text, "gemini-3.5-flash") }
-            .getOrElse { ask(key, text, "gemini-3.5-flash-lite") }
+    private fun ask(key: String, text: String, hard: Boolean, image: String?): JSONObject {
+        // Light model for phone steps (speed), stronger one for code, maths and vision.
+        val models = listOf("gemini-3.5-flash-lite", "gemini-3.5-flash").let { if (hard) it.reversed() else it }
+        return runCatching { ask(key, text, models[0], image) }.getOrElse { ask(key, text, models[1], image) }
+    }
 
-    private fun ask(key: String, text: String, model: String): JSONObject {
+    private fun ask(key: String, text: String, model: String, image: String?): JSONObject {
+        val content = part(text)
+        if (image != null) content.getJSONArray("parts").put(
+            JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", image))
+        )
         val body = JSONObject()
             .put("systemInstruction", part(PROMPT))
-            .put("contents", JSONArray().put(part(text)))
+            .put("contents", JSONArray().put(content))
             .put("generationConfig", JSONObject().put("responseMimeType", "application/json")
                 .put("thinkingConfig", JSONObject().put("thinkingLevel", "low")))
         val http = URL("$ENDPOINT/$model:generateContent").openConnection() as HttpURLConnection
@@ -88,7 +98,7 @@ class Assistant(private val context: Context) {
             http.requestMethod = "POST"
             http.doOutput = true
             http.connectTimeout = 10_000
-            http.readTimeout = 20_000
+            http.readTimeout = 30_000
             http.setRequestProperty("Content-Type", "application/json")
             http.setRequestProperty("x-goog-api-key", key)
             http.outputStream.use { it.write(body.toString().toByteArray()) }
@@ -108,6 +118,8 @@ class Assistant(private val context: Context) {
     private companion object {
         const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
         val recent = ArrayDeque<String>()
+        val VISUAL = Regex("\\b(screen|see|look|picture|photo of)\\b", RegexOption.IGNORE_CASE)
+        val HARD = Regex("\\b(code|program|solve|math|maths|integrate|calculate|explain|why|debug)\\b", RegexOption.IGNORE_CASE)
         const val MAX_STEPS = 20
         val SEND = Regex("^(tap|click|press) .*\\bsend\\b", RegexOption.IGNORE_CASE)
         val RISKY = Regex("^(tap|click|press) .*\\b(pay|buy|order|purchase|delete|remove|uninstall|reset|transfer|confirm)\\b", RegexOption.IGNORE_CASE)

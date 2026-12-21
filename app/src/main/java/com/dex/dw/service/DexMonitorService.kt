@@ -3,7 +3,13 @@ package com.dex.dw.service
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.accessibilityservice.GestureDescription
+import android.graphics.Bitmap
 import android.graphics.Path
+import android.util.Base64
+import android.view.Display
+import java.io.ByteArrayOutputStream
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
@@ -126,6 +132,22 @@ class DexMonitorService : AccessibilityService() {
             else -> GLOBAL_ACTION_NOTIFICATIONS
         }
     )
+
+    /** The current screen as a base64 JPEG, for questions that need eyes. */
+    suspend fun screenshot(): String? = suspendCoroutine { done ->
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@suspendCoroutine done.resume(null)
+        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+            override fun onSuccess(shot: ScreenshotResult) {
+                val bitmap = Bitmap.wrapHardwareBuffer(shot.hardwareBuffer, shot.colorSpace)
+                val out = ByteArrayOutputStream()
+                bitmap?.compress(Bitmap.CompressFormat.JPEG, 60, out)
+                shot.hardwareBuffer.close()
+                done.resume(if (bitmap == null) null else Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+            }
+
+            override fun onFailure(errorCode: Int) = done.resume(null)
+        })
+    }
 
     private fun enter(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
