@@ -39,7 +39,9 @@ object CommandParser {
         }
         match(s, "(?:open )?($pages) settings")?.let { return Step.Settings(it[1].lowercase()) }
         match(s, "(?:call|dial) (\\+?[\\d ]{3,})")?.let { return Step.Dial(it[1].replace(" ", "")) }
-        match(s, "(?:text|sms|message) (\\+?[\\d ]{3,}?) (?:saying )?(.*[^\\d ].*)")
+        val to = "(?:text|sms|message) "
+        (match(s, to + "(\\+?\\d[\\d ]{2,}?) saying (.+)")
+            ?: match(s, to + "(\\+?\\d[\\d ]{2,}) ([^\\d ].*)"))
             ?.let { return Step.Sms(it[1].replace(" ", ""), it[2]) }
         match(s, "(?:tap|click|press)(?: on)? (.+)")?.let { return Step.Tap(it[1]) }
         match(s, "type (.+)")?.let { return Step.Type(it[1]) }
