@@ -82,6 +82,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.dex.dw.assistant.AssistantEngine
 import com.dex.dw.core.designsystem.Bento
 import com.dex.dw.core.designsystem.BentoRoundButton
 import com.dex.dw.core.designsystem.DexPose
@@ -196,6 +197,11 @@ fun MrDexSheet(
         chat.busy = true
         chat.mood = DexMood.LISTEN
         delay(700)
+        val done = AssistantEngine(context.applicationContext).run(raw)
+        if (done != null) {
+            chat.say(done)
+            return
+        }
         val left = (ctx.goalMinutes - ctx.spentMinutes).coerceAtLeast(0L)
         when {
             Regex("focus|pomodoro|concentrate|timer").containsMatchIn(t) -> {
