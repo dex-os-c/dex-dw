@@ -1,5 +1,7 @@
 package com.dex.dw.ui.dex
 
+import androidx.compose.runtime.DisposableEffect
+import android.speech.tts.TextToSpeech
 import android.Manifest
 import android.app.ActivityManager
 import android.content.Context
@@ -234,6 +236,8 @@ fun MrDexSheet(
         }
         val done = Assistant(context.applicationContext).handle(raw)
         if (done != null) {
+            if (spoken) voice.speak(done, TextToSpeech.QUEUE_FLUSH, null, "dex")
+            spoken = false
             chat.say(done)
             return
         }
@@ -291,13 +295,20 @@ fun MrDexSheet(
         scope.launch { reply(t) }
     }
 
+    var spoken by remember { mutableStateOf(false) }
+    val voice = remember { TextToSpeech(context.applicationContext) {} }
+    DisposableEffect(Unit) { onDispose { voice.shutdown() } }
+
     fun hear() {
         micActive = true
         chat.mood = DexMood.LISTEN
         VoiceInput.listen(context) { heard ->
             micActive = false
             chat.mood = DexMood.IDLE
-            if (heard != null) ask(heard) else toast("I did not catch that")
+            if (heard != null) {
+                spoken = true
+                ask(heard)
+            } else toast("I did not catch that")
         }
     }
 

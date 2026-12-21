@@ -2,6 +2,10 @@ package com.dex.dw.service
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityEvent
@@ -113,7 +117,7 @@ class DexMonitorService : AccessibilityService() {
         instance = this
     }
 
-    fun global(key: String): Boolean = performGlobalAction(
+    fun global(key: String): Boolean = if (key == "enter") enter() else performGlobalAction(
         when (key) {
             "back" -> GLOBAL_ACTION_BACK
             "home" -> GLOBAL_ACTION_HOME
@@ -123,28 +127,47 @@ class DexMonitorService : AccessibilityService() {
         }
     )
 
+    private fun enter(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        return field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+    }
+
+    /** A real finger tap, for views that ignore accessibility clicks. */
+    private fun gesture(node: AccessibilityNodeInfo): Boolean {
+        val box = Rect().also(node::getBoundsInScreen)
+        if (box.isEmpty) return false
+        val path = Path().apply { moveTo(box.exactCenterX(), box.exactCenterY()) }
+        val stroke = GestureDescription.StrokeDescription(path, 0, 60)
+        return dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+    }
+
     fun tap(label: String): Boolean {
         fun labels(n: AccessibilityNodeInfo) = listOfNotNull(n.text?.toString(), n.contentDescription?.toString())
         val root = rootInActiveWindow
         var node = find(root) { n -> labels(n).any { it.equals(label, ignoreCase = true) } }
             ?: find(root) { n -> labels(n).any { it.contains(label, ignoreCase = true) } }
+        val target = node ?: return false
         while (node != null && !node.isClickable) node = node.parent
-        return node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        return node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true || gesture(target)
     }
 
     /** Visible labels of the current window, without password fields. */
     fun describeScreen(): String {
         val lines = mutableListOf<String>()
         fun walk(n: AccessibilityNodeInfo?) {
-            if (n == null || lines.size >= 80) return
+            if (n == null || lines.size >= 120) return
             val label = (n.text ?: n.contentDescription)?.toString()?.take(60)
             if (n.isVisibleToUser && !n.isPassword) {
                 if (n.isCheckable) lines += (label ?: "switch") + if (n.isChecked) " [on]" else " [off]"
-                else if (!label.isNullOrBlank()) lines += label
+                else if (n.isEditable) lines += (label ?: n.hintText?.toString() ?: "text") + " [field]"
+                else if (!label.isNullOrBlank()) lines += if (n.isClickable) "$label [button]" else label
             }
             for (i in 0 until n.childCount) walk(n.getChild(i))
         }
         val root = rootInActiveWindow
+        // Do not let the planner read or press Mr. Dex's own chat.
+        if (root?.packageName == packageName) return "Dex's own chat. Open the app you need."
         walk(root)
         return "app ${root?.packageName}\n" + lines.joinToString("\n")
     }
@@ -183,7 +206,8 @@ class DexMonitorService : AccessibilityService() {
     }
 
     fun type(text: String): Boolean {
-        val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?: find(rootInActiveWindow) { it.isEditable } ?: return false
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }

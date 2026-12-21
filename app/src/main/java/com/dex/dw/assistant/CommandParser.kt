@@ -38,6 +38,8 @@ object CommandParser {
     private fun one(s: String): Step? {
         val low = s.lowercase()
         when (low) {
+            "enter", "press enter" -> return Step.Global("enter")
+            "wait" -> return Step.Global("wait")
             "go back", "back" -> return Step.Global("back")
             "go home", "home" -> return Step.Global("home")
             "recents", "recent apps" -> return Step.Global("recents")

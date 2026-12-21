@@ -86,7 +86,10 @@ class WakeWordService : Service() {
             } else scope.launch {
                 val reply = Assistant(applicationContext).handle(heard)
                 say(reply ?: "Set a Gemini key for that")
-                after((reply.orEmpty().length * 70L).coerceIn(2500L, 15000L)) { listenForWake() }
+                after((reply.orEmpty().length * 70L).coerceIn(2500L, 15000L)) {
+                    // Keep the conversation open when Dex asked something.
+                    if (reply?.trimEnd()?.endsWith("?") == true) listenForCommand() else listenForWake()
+                }
             }
         }
     }

@@ -91,7 +91,10 @@ class AssistantEngine(private val context: Context) {
                 else if (service.type(step.text)) null else "no focused text box."
             is Step.Scroll -> if (service == null) needService
                 else if (service.scroll(step.down)) null else "nothing to scroll."
-            is Step.Global -> if (service == null) needService
+            is Step.Global -> if (step.key == "wait") {
+                delay(2000)
+                null
+            } else if (service == null) needService
                 else if (service.global(step.key)) null else "Android refused that action."
         }
     }
@@ -159,6 +162,7 @@ class AssistantEngine(private val context: Context) {
         val q = name.lowercase().replace(" ", "")
         val hit = apps.firstOrNull { it.first == q }
             ?: apps.filter { q.length >= 3 && it.first.startsWith(q) }.singleOrNull()
+            ?: apps.filter { q.length >= 4 && it.first.contains(q) }.singleOrNull()
             ?: return null
         return pm.getLaunchIntentForPackage(hit.second)
     }
