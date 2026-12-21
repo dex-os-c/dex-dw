@@ -23,6 +23,12 @@ object CommandParser {
     private val pages = "hotspot|wifi|wi-fi|bluetooth|display|sound|battery|location|accessibility|notification|app"
 
     fun parse(input: String): List<Step>? {
+        // "type cats\n" means press Enter, not type a backslash and n.
+        val typed = input.trimStart()
+        if (typed.startsWith("type ", ignoreCase = true) && (typed.endsWith("\n") || typed.endsWith("\\n"))) {
+            val text = typed.substring(5).removeSuffix("\\n").trim()
+            return listOf(Step.Type(text), Step.Global("enter"))
+        }
         val parts = input.trim().trimEnd('.', '!', '?').replace(Regex("\\bthe ", RegexOption.IGNORE_CASE), "")
             .split(Regex("\\s+(?:and )?then\\s+", RegexOption.IGNORE_CASE))
         val steps = parts.map { one(it.trim()) ?: return null }

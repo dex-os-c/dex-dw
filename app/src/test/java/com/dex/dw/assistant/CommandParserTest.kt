@@ -23,5 +23,10 @@ class CommandParserTest {
         CommandParser.parse("turn on the hotspot")
     )
 
+    @Test fun newlineBecomesEnter() = assertEquals(
+        listOf(Step.Type("cats"), Step.Global("enter")),
+        CommandParser.parse("type cats\\n")
+    )
+
     @Test fun leavesChatAlone() = assertNull(CommandParser.parse("how is my day going?"))
 }
