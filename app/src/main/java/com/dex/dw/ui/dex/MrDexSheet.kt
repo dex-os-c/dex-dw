@@ -238,7 +238,7 @@ fun MrDexSheet(
             }
             return
         }
-        if (t.trim() == "load model") {
+        if (t.trim().lowercase() in listOf("load model", "set model")) {
             chat.say("Pick your .task model file.")
             modelPicker.launch(arrayOf("*/*"))
             return

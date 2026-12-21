@@ -118,9 +118,8 @@ class Assistant(private val context: Context) {
     private suspend fun offline(text: String): String? {
         val command = LocalModel.command(context, text) ?: return null
         val step = CommandParser.parse(command)?.singleOrNull()
-        val safe = step is Step.Open || step is Step.Torch || step is Step.Volume ||
-            step is Step.Switch || step is Step.Timer || step is Step.Web || step == Step.Global("home")
-        return if (safe) engine.run(command) else "I can't do that offline, boss."
+        return if (OfflineGuard.allows(step, text)) engine.run(command)
+        else "I did not understand that offline, boss."
     }
 
     private fun ask(key: String, text: String): JSONObject =
