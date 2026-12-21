@@ -9,6 +9,9 @@ sealed interface Step {
     data class Type(val text: String) : Step
     data class Scroll(val down: Boolean) : Step
     data class Global(val key: String) : Step
+    data class Toggle(val label: String, val on: Boolean) : Step
+    data class Switch(val page: String, val on: Boolean) : Step
+    data class Sim(val slot: Int) : Step
     data class Web(val url: String) : Step
     data class Torch(val on: Boolean) : Step
     data class Volume(val up: Boolean) : Step
@@ -44,6 +47,13 @@ object CommandParser {
             "scroll up" -> return Step.Scroll(false)
             "settings", "open settings" -> return Step.Settings("")
         }
+        match(s, "(?:turn|switch) (on|off) (?:my |mobile )?(hotspot|wifi|wi-fi|bluetooth)")
+            ?.let { return Step.Switch(it[2].lowercase(), it[1].lowercase() == "on") }
+        match(s, "(?:turn|switch) (?:my |mobile )?(hotspot|wifi|wi-fi|bluetooth) (on|off)")
+            ?.let { return Step.Switch(it[1].lowercase(), it[2].lowercase() == "on") }
+        match(s, "toggle (.+) (on|off)")?.let { return Step.Toggle(it[1], it[2].lowercase() == "on") }
+        match(s, "use sim (1|2|one|two)")
+            ?.let { return Step.Sim(if (it[1] == "1" || it[1].lowercase() == "one") 0 else 1) }
         fun enc(q: String) = java.net.URLEncoder.encode(q, "UTF-8")
         match(s, "(?:torch|flashlight) (on|off)")?.let { return Step.Torch(it[1].lowercase() == "on") }
         match(s, "volume (up|down)")?.let { return Step.Volume(it[1].lowercase() == "up") }

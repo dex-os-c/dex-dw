@@ -149,6 +149,39 @@ class DexMonitorService : AccessibilityService() {
         return "app ${root?.packageName}\n" + lines.joinToString("\n")
     }
 
+    /** The switch in the same row as a label containing [label], or null. */
+    private fun findSwitch(label: String): AccessibilityNodeInfo? {
+        fun switches(n: AccessibilityNodeInfo?, out: MutableList<AccessibilityNodeInfo>) {
+            if (n == null) return
+            if (n.isCheckable && n.isVisibleToUser) out += n
+            for (i in 0 until n.childCount) switches(n.getChild(i), out)
+        }
+        val labels = mutableListOf<AccessibilityNodeInfo>()
+        find(rootInActiveWindow) { n ->
+            val text = (n.text ?: n.contentDescription)?.toString().orEmpty()
+            if (text.contains(label, ignoreCase = true)) labels += n
+            false
+        }
+        for (start in labels) {
+            var row: AccessibilityNodeInfo? = start
+            repeat(5) {
+                val found = mutableListOf<AccessibilityNodeInfo>()
+                switches(row, found)
+                if (found.size == 1) return found.first()
+                row = row?.parent
+            }
+        }
+        return null
+    }
+
+    fun switchState(label: String): Boolean? = findSwitch(label)?.isChecked
+
+    fun clickSwitch(label: String): Boolean {
+        var node = findSwitch(label)
+        while (node != null && !node.isClickable) node = node.parent
+        return node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+    }
+
     fun type(text: String): Boolean {
         val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
         val args = Bundle().apply {

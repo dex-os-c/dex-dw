@@ -8,6 +8,8 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Bundle
+import android.telecom.TelecomManager
 import android.provider.AlarmClock
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.Settings
@@ -31,7 +33,7 @@ class AssistantEngine(private val context: Context) {
     }
 
     /** Null on success, otherwise the reason. */
-    private fun execute(step: Step): String? {
+    private suspend fun execute(step: Step): String? {
         val service = DexMonitorService.instance
         val needService = "turn on Dex DW App Guard in Accessibility settings first."
         return when (step) {
@@ -42,10 +44,24 @@ class AssistantEngine(private val context: Context) {
             is Step.Settings -> start(Intent(settingsAction(step.page)))
             is Step.Dial -> withNumber(step.number) { number ->
                 val direct = granted(Manifest.permission.CALL_PHONE)
-                start(Intent(if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
+                val uri = Uri.fromParts("tel", number, null)
+                if (direct) call(uri) else start(Intent(Intent.ACTION_DIAL, uri))
             }
             is Step.Sms -> withNumber(step.number) { number ->
                 start(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)).putExtra("sms_body", step.body))
+            }
+            is Step.Toggle -> if (service == null) needService else toggle(service, step.label, step.on)
+            is Step.Switch -> if (service == null) needService else {
+                start(Intent(settingsAction(step.page)).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                    ?: run {
+                        delay(1800)
+                        val label = if (step.page == "wifi") "wi-fi" else step.page
+                        toggle(service, label, step.on)
+                    }
+            }
+            is Step.Sim -> {
+                prefs().edit().putInt("sim", step.slot).apply()
+                null
             }
             is Step.Web -> start(Intent(Intent.ACTION_VIEW, Uri.parse(step.url)))
             is Step.Torch -> runCatching {
@@ -78,6 +94,30 @@ class AssistantEngine(private val context: Context) {
             is Step.Global -> if (service == null) needService
                 else if (service.global(step.key)) null else "Android refused that action."
         }
+    }
+
+    private fun prefs() = context.getSharedPreferences("dex_assistant", Context.MODE_PRIVATE)
+
+    /** Flips the switch beside [label], then checks that it really changed. */
+    private suspend fun toggle(service: DexMonitorService, label: String, on: Boolean): String? {
+        val before = service.switchState(label) ?: return "I found no $label switch on this screen."
+        if (before == on) return null
+        if (!service.clickSwitch(label)) return "Android would not let me press the $label switch."
+        delay(2000)
+        return if (service.switchState(label) == !on) "the $label switch did not change." else null
+    }
+
+    /** Names the SIM so dual-SIM phones do not stop at the chooser. */
+    private fun call(uri: Uri): String? {
+        if (!granted(Manifest.permission.READ_PHONE_STATE)) return start(Intent(Intent.ACTION_CALL, uri))
+        return runCatching {
+            val telecom = context.getSystemService(TelecomManager::class.java)
+            val sims = telecom.callCapablePhoneAccounts
+            val sim = sims.getOrNull(prefs().getInt("sim", 0)) ?: sims.firstOrNull()
+            val extras = Bundle()
+            if (sim != null) extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, sim)
+            telecom.placeCall(uri, extras)
+        }.exceptionOrNull()?.let { "the call could not be placed." }
     }
 
     private fun granted(permission: String) =

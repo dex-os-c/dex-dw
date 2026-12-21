@@ -26,6 +26,13 @@ class Assistant(private val context: Context) {
     suspend fun handle(text: String): String? {
         engine.run(text)?.let { return it }
         val key = GeminiKey.load(context) ?: return null
+        val routines = context.getSharedPreferences("dex_routines", Context.MODE_PRIVATE)
+        val goal = text.trim().lowercase()
+        routines.getString(goal, null)?.let { saved ->
+            if (saved.split("\n").all { delay(1200); engine.run(it) == "Done, boss." }) return "Done, boss."
+            routines.edit().remove(goal).apply()
+        }
+        val done = mutableListOf<String>()
         val history = StringBuilder()
         repeat(MAX_STEPS) {
             val screen = DexMonitorService.instance?.describeScreen() ?: "unavailable (accessibility is off)"
@@ -33,10 +40,21 @@ class Assistant(private val context: Context) {
             val next = runCatching { withContext(Dispatchers.IO) { ask(key, input) } }
                 .getOrElse { return "Gemini failed: ${it.message}" }
             val command = next.optString("command")
-            if (command.isBlank()) return next.optString("say").ifBlank { "Done, boss." }
+            if (command.isBlank()) {
+                // Remember only finished tasks, and never ones that carry typed or message text.
+                if (next.optBoolean("done") && done.isNotEmpty() &&
+                    done.none { it.startsWith("type ") || it.startsWith("text ") }
+                ) routines.edit().putString(goal, done.joinToString("\n")).apply()
+                return next.optString("say").ifBlank { "Done, boss." }
+            }
             if (RISKY.containsMatchIn(command)) return "That step needs you, boss: $command"
             val result = engine.run(command) ?: "not understood or app not found"
             history.append("$command -> $result\n")
+            if (result == "Done, boss.") {
+                done += command
+                // A call or message screen is the finish line; do not keep poking at it.
+                if (Regex("^(call|dial|text|message) ").containsMatchIn(command)) return result
+            }
             delay(1800)
         }
         return "I stopped after $MAX_STEPS steps. Check the screen."
@@ -75,8 +93,8 @@ class Assistant(private val context: Context) {
         const val MAX_STEPS = 8
         val RISKY = Regex("^(tap|click|press) .*\\b(pay|buy|order|purchase|delete|remove|uninstall|reset|send|transfer|confirm)\\b", RegexOption.IGNORE_CASE)
         const val PROMPT = """You are Mr. Dex, controlling an Android phone one step at a time.
-Reply with JSON {"command":"","say":""}. Give ONE next command, judged from the current screen:
-open <app>; <hotspot|wifi|bluetooth|display|sound|battery|location> settings; open settings;
+Reply with JSON {"command":"","say":"","done":false}. Set done true only when the screen or history shows success. Give ONE next command, judged from the current screen:
+toggle <label> on|off (for any switch); open <app>; <hotspot|wifi|bluetooth|display|sound|battery|location> settings; open settings;
 call <contact or number>; text <contact> saying <message>; search <query>; youtube <query>;
 navigate to <place>; torch on|off; volume up|down; set timer <n> minutes; tap <exact screen label>;
 type <text>; scroll up|down; go back; go home; show notifications; open quick settings.

@@ -224,9 +224,9 @@ fun MrDexSheet(
             }
             return
         }
-        val needed = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)
+        val needed = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)
         if (Regex("\\b(call|dial|text|message|sms)\\b").containsMatchIn(t) &&
-            context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
+            needed.any { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         ) {
             chat.say("Allow contacts and calls, then ask me again.")
             phonePermission.launch(needed)

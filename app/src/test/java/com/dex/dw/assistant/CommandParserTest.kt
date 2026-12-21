@@ -18,5 +18,10 @@ class CommandParserTest {
     @Test fun callsByName() =
         assertEquals(listOf(Step.Dial("Deepu")), CommandParser.parse("call Deepu"))
 
+    @Test fun parsesHotspot() = assertEquals(
+        listOf(Step.Switch("hotspot", true)),
+        CommandParser.parse("turn on the hotspot")
+    )
+
     @Test fun leavesChatAlone() = assertNull(CommandParser.parse("how is my day going?"))
 }
