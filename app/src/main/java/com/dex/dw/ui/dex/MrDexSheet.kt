@@ -206,6 +206,10 @@ fun MrDexSheet(
         toast("Now ask me again")
     }
 
+    var spoken by remember { mutableStateOf(false) }
+    val voice = remember { TextToSpeech(context.applicationContext) {} }
+    DisposableEffect(Unit) { onDispose { voice.shutdown() } }
+
     suspend fun reply(raw: String) {
         val t = raw.lowercase()
         chat.busy = true
@@ -294,10 +298,6 @@ fun MrDexSheet(
         chat.messages.add(ChatMsg(true, t))
         scope.launch { reply(t) }
     }
-
-    var spoken by remember { mutableStateOf(false) }
-    val voice = remember { TextToSpeech(context.applicationContext) {} }
-    DisposableEffect(Unit) { onDispose { voice.shutdown() } }
 
     fun hear() {
         micActive = true

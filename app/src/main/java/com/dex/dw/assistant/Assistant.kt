@@ -108,6 +108,9 @@ class Assistant(private val context: Context) {
     private companion object {
         const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
         val recent = ArrayDeque<String>()
+        const val MAX_STEPS = 20
+        val SEND = Regex("^(tap|click|press) .*\\bsend\\b", RegexOption.IGNORE_CASE)
+        val RISKY = Regex("^(tap|click|press) .*\\b(pay|buy|order|purchase|delete|remove|uninstall|reset|transfer|confirm)\\b", RegexOption.IGNORE_CASE)
         const val PROMPT = """You are Mr. Dex, controlling an Android phone one step at a time.
 Reply with JSON {"command":"","say":"","done":false}. Set done true only when the screen or history shows success. Give ONE next command, judged from the current screen:
 toggle <label> on|off (for any switch); open <app>; <hotspot|wifi|bluetooth|display|sound|battery|location> settings; open settings;
