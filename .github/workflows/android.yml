@@ -18,5 +18,6 @@ jobs:
             grep -E "^e:|FAILED|error:|went wrong|Exception:" -A2 build.log | head -40 | awk '{printf "%s%%0A",$0}' | sed 's/^/::error::/'
             exit 1
           }
+      - run: echo "::notice::$(./gradlew -q app:dependencies --configuration debugRuntimeClasspath | grep -m1 litertlm)"
       - uses: actions/upload-artifact@v4
         with: { name: dex-dw-debug, path: app/build/outputs/apk/debug/*.apk }

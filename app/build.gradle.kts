@@ -72,6 +72,7 @@ ksp {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    implementation(libs.litertlm)
     implementation(libs.vosk) { exclude(group = "net.java.dev.jna") }
     implementation("net.java.dev.jna:jna:5.13.0@aar")
     implementation(libs.androidx.lifecycle.runtime.ktx)

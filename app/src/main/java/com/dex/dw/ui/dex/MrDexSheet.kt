@@ -85,6 +85,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dex.dw.assistant.Assistant
 import com.dex.dw.assistant.GeminiKey
+import com.dex.dw.assistant.LocalModel
 import com.dex.dw.assistant.VoiceInput
 import com.dex.dw.core.designsystem.Bento
 import com.dex.dw.service.DexMonitorService
@@ -210,6 +211,13 @@ fun MrDexSheet(
     val voice = remember { TextToSpeech(context.applicationContext) {} }
     DisposableEffect(Unit) { onDispose { voice.shutdown() } }
 
+    val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            chat.say("Loading the model. This takes a while.")
+            chat.say(LocalModel.install(context.applicationContext, uri))
+        }
+    }
+
     suspend fun reply(raw: String) {
         val t = raw.lowercase()
         chat.busy = true
@@ -228,6 +236,11 @@ fun MrDexSheet(
                     micPermission.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }
+            return
+        }
+        if (t.trim() == "load model") {
+            chat.say("Pick your .litertlm file.")
+            modelPicker.launch(arrayOf("*/*"))
             return
         }
         val needed = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)

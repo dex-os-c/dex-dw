@@ -1,10 +1,13 @@
 package com.dex.dw.assistant
 
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.dex.dw.service.DexMonitorService
+import com.dex.dw.service.DexNotificationListener
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -24,6 +27,8 @@ class Assistant(private val context: Context) {
 
     /** Null only when no API key is set and the text is not an offline command. */
     suspend fun handle(text: String): String? {
+        // Notification text stays on the phone: never add it to the history sent to Gemini.
+        if (NOTIFICATIONS.matches(text.trim())) return readNotifications()
         val reply = work(text) ?: return null
         recent.addLast("user: $text | dex: $reply")
         while (recent.size > 6) recent.removeFirst()
@@ -32,7 +37,7 @@ class Assistant(private val context: Context) {
 
     private suspend fun work(text: String): String? {
         engine.run(text)?.let { return it }
-        val key = GeminiKey.load(context) ?: return null
+        val key = GeminiKey.load(context) ?: return offline(text)
         val routines = context.getSharedPreferences("dex_routines", Context.MODE_PRIVATE)
         val goal = text.trim().lowercase()
         routines.getString(goal, null)?.let { saved ->
@@ -47,7 +52,10 @@ class Assistant(private val context: Context) {
             val screen = DexMonitorService.instance?.describeScreen() ?: "unavailable (accessibility is off)"
             val input = "Earlier talk:\n${recent.joinToString("\n")}\nRequest: $text\nDone so far:\n$history\nScreen:\n$screen"
             val next = runCatching { withContext(Dispatchers.IO) { ask(key, input) } }
-                .getOrElse { return "Gemini failed: ${it.message}" }
+                .getOrElse {
+                    // Fall back only before anything was done, so steps are never repeated.
+                    return (if (done.isEmpty()) offline(text) else null) ?: "Gemini failed: ${it.message}"
+                }
             val command = next.optString("command")
             if (command.isBlank()) {
                 // Remember only finished tasks, and never ones that carry typed or message text.
@@ -71,6 +79,23 @@ class Assistant(private val context: Context) {
             delay(1300)
         }
         return "I stopped after $MAX_STEPS steps. Check the screen."
+    }
+
+    private fun readNotifications(): String {
+        DexNotificationListener.instance?.let { return it.summary() }
+        context.startActivity(
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        return "Allow notification access for Dex DW, then ask me again."
+    }
+
+    /** The local model is small, so only harmless commands are accepted from it. */
+    private suspend fun offline(text: String): String? {
+        val command = LocalModel.command(context, text) ?: return null
+        val step = CommandParser.parse(command)?.singleOrNull()
+        val safe = step is Step.Open || step is Step.Torch || step is Step.Volume ||
+            step is Step.Switch || step is Step.Timer || step is Step.Web || step == Step.Global("home")
+        return if (safe) engine.run(command) else "I can't do that offline, boss."
     }
 
     private fun ask(key: String, text: String): JSONObject =
@@ -106,6 +131,9 @@ class Assistant(private val context: Context) {
         JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))
 
     private companion object {
+        val NOTIFICATIONS = Regex(
+            "(?:read|check|tell me)(?: out)?(?: my| the)? notifications?[.?!]?", RegexOption.IGNORE_CASE
+        )
         const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
         val recent = ArrayDeque<String>()
         const val MAX_STEPS = 20
