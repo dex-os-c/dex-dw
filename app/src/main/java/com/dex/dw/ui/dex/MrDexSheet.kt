@@ -1,14 +1,11 @@
 package com.dex.dw.ui.dex
 
 import android.Manifest
-import android.app.Activity
 import android.app.ActivityManager
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
-import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -83,7 +80,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.dex.dw.assistant.AssistantEngine
+import com.dex.dw.assistant.Assistant
+import com.dex.dw.assistant.GeminiKey
+import com.dex.dw.assistant.VoiceInput
 import com.dex.dw.core.designsystem.Bento
 import com.dex.dw.service.DexMonitorService
 import com.dex.dw.service.WakeWordService
@@ -220,7 +219,7 @@ fun MrDexSheet(
             }
             return
         }
-        val done = AssistantEngine(context.applicationContext).run(raw)
+        val done = Assistant(context.applicationContext).handle(raw)
         if (done != null) {
             chat.say(done)
             return
@@ -269,37 +268,33 @@ fun MrDexSheet(
     fun ask(text: String) {
         val t = text.trim()
         if (t.isEmpty() || chat.busy) return
+        if (t.startsWith("set key ", ignoreCase = true)) {
+            GeminiKey.save(context, t.substring(8).trim())
+            scope.launch { chat.say("Gemini key saved on this phone.") }
+            return
+        }
         if (chat.mood == DexMood.SLEEP) chat.mood = DexMood.IDLE
         chat.messages.add(ChatMsg(true, t))
         scope.launch { reply(t) }
     }
 
-    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        micActive = false
-        val heard = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (res.resultCode == Activity.RESULT_OK && !heard.isNullOrBlank()) {
-            ask(heard)
-        } else if (chat.mood == DexMood.LISTEN) {
+    fun hear() {
+        micActive = true
+        chat.mood = DexMood.LISTEN
+        VoiceInput.listen(context) { heard ->
+            micActive = false
             chat.mood = DexMood.IDLE
+            if (heard != null) ask(heard) else toast("I did not catch that")
         }
+    }
+
+    val talkPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) hear() else toast("Microphone permission is needed")
     }
 
     fun listen() {
         if (chat.busy || micActive) return
-        if (chat.mood == DexMood.SLEEP) chat.mood = DexMood.IDLE
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Talk to Dex")
-        }
-        try {
-            micActive = true
-            chat.mood = DexMood.LISTEN
-            speechLauncher.launch(intent)
-        } catch (e: ActivityNotFoundException) {
-            micActive = false
-            chat.mood = DexMood.IDLE
-            toast("Voice input is not available on this device")
-        }
+        talkPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     // Boot greeting the first time the sheet opens.

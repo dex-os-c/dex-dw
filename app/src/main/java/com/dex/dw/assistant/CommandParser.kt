@@ -9,6 +9,10 @@ sealed interface Step {
     data class Type(val text: String) : Step
     data class Scroll(val down: Boolean) : Step
     data class Global(val key: String) : Step
+    data class Web(val url: String) : Step
+    data class Torch(val on: Boolean) : Step
+    data class Volume(val up: Boolean) : Step
+    data class Timer(val minutes: Int) : Step
 }
 
 /** Offline rule-based planner. "then" chains steps; returns null unless every part is understood. */
@@ -37,6 +41,15 @@ object CommandParser {
             "scroll up" -> return Step.Scroll(false)
             "settings", "open settings" -> return Step.Settings("")
         }
+        fun enc(q: String) = java.net.URLEncoder.encode(q, "UTF-8")
+        match(s, "(?:torch|flashlight) (on|off)")?.let { return Step.Torch(it[1].lowercase() == "on") }
+        match(s, "volume (up|down)")?.let { return Step.Volume(it[1].lowercase() == "up") }
+        match(s, "set (?:a )?timer (?:for )?(\\d{1,3}) minutes?")?.let { return Step.Timer(it[1].toInt()) }
+        match(s, "(?:youtube|search youtube for) (.+)")
+            ?.let { return Step.Web("https://www.youtube.com/results?search_query=" + enc(it[1])) }
+        match(s, "(?:search|google)(?: for)? (.+)")
+            ?.let { return Step.Web("https://www.google.com/search?q=" + enc(it[1])) }
+        match(s, "navigate to (.+)")?.let { return Step.Web("google.navigation:q=" + enc(it[1])) }
         match(s, "(?:open )?($pages) settings")?.let { return Step.Settings(it[1].lowercase()) }
         match(s, "(?:call|dial) (\\+?[\\d ]{3,})")?.let { return Step.Dial(it[1].replace(" ", "")) }
         val to = "(?:text|sms|message) "

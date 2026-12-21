@@ -14,8 +14,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.dex.dw.R
-import com.dex.dw.assistant.AssistantEngine
-import com.dex.dw.assistant.SpokenText
+import com.dex.dw.assistant.Assistant
+import com.dex.dw.assistant.VoiceInput
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -26,7 +26,7 @@ import org.vosk.android.RecognitionListener
 import org.vosk.android.SpeechService
 import org.vosk.android.StorageService
 
-/** Offline "Hey Dex": listens for the wake phrase, then for one command. Audio never leaves the phone. */
+/** Offline "Hey Dex": listens for the wake phrase, then for one command. The wake phrase is matched offline; the command uses Android speech recognition. */
 class WakeWordService : Service() {
 
     private val scope = MainScope()
@@ -68,7 +68,7 @@ class WakeWordService : Service() {
 
     private fun listenForWake() {
         show("Say \"Hey Dex\"")
-        listen("""["hey dex", "hey decks", "hey deck", "[unk]"]""", 0) { heard ->
+        listen("""["hey dex", "hey decks", "hey deck", "[unk]"]""") { heard ->
             if (heard.startsWith("hey de")) {
                 say("Yes boss")
                 after(1200) { listenForCommand() }
@@ -78,21 +78,21 @@ class WakeWordService : Service() {
     }
 
     private fun listenForCommand() {
+        stopListening()
         show("Listening for a command")
-        listen(null, 8000) { heard ->
-            if (heard.isBlank()) return@listen false
-            stopListening()
-            scope.launch {
-                val reply = AssistantEngine(applicationContext).run(SpokenText.normalize(heard))
-                say(reply ?: "I can't do that yet")
-                after(2500) { listenForWake() }
+        VoiceInput.listen(this) { heard ->
+            if (heard == null) {
+                listenForWake()
+            } else scope.launch {
+                val reply = Assistant(applicationContext).handle(heard)
+                say(reply ?: "Set a Gemini key for that")
+                after((reply.orEmpty().length * 70L).coerceIn(2500L, 15000L)) { listenForWake() }
             }
-            true
         }
     }
 
     /** onHeard returns true once it has taken over, which ends this listening session. */
-    private fun listen(grammar: String?, timeoutMs: Int, onHeard: (String) -> Boolean) {
+    private fun listen(grammar: String, onHeard: (String) -> Boolean) {
         stopListening()
         val loaded = model ?: return
         val mine = session
@@ -107,15 +107,13 @@ class WakeWordService : Service() {
             override fun onError(exception: Exception?) {
                 if (mine == session) stopSelf()
             }
-            override fun onTimeout() {
-                if (mine == session) listenForWake()
-            }
+            override fun onTimeout() = Unit
         }
         runCatching {
-            val rec = if (grammar == null) Recognizer(loaded, 16000f) else Recognizer(loaded, 16000f, grammar)
+            val rec = Recognizer(loaded, 16000f, grammar)
             recognizer = rec
             speech = SpeechService(rec, 16000f).also {
-                if (timeoutMs > 0) it.startListening(listener, timeoutMs) else it.startListening(listener)
+                it.startListening(listener)
             }
         }.onFailure { stopSelf() }
     }
@@ -160,6 +158,7 @@ class WakeWordService : Service() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         scope.cancel()
+        VoiceInput.close()
         stopListening()
         model?.close()
         tts?.shutdown()

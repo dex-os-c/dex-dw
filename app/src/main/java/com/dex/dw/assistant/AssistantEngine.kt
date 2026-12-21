@@ -2,7 +2,11 @@ package com.dex.dw.assistant
 
 import android.content.Context
 import android.content.Intent
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
 import android.net.Uri
+import android.provider.AlarmClock
 import android.provider.Settings
 import com.dex.dw.service.DexMonitorService
 import kotlinx.coroutines.delay
@@ -37,6 +41,28 @@ class AssistantEngine(private val context: Context) {
             is Step.Sms -> start(
                 Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", step.number, null))
                     .putExtra("sms_body", step.body)
+            )
+            is Step.Web -> start(Intent(Intent.ACTION_VIEW, Uri.parse(step.url)))
+            is Step.Torch -> runCatching {
+                val cameras = context.getSystemService(CameraManager::class.java)
+                val id = cameras.cameraIdList.first {
+                    cameras.getCameraCharacteristics(it)
+                        .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                }
+                cameras.setTorchMode(id, step.on)
+            }.exceptionOrNull()?.let { "the torch is not available." }
+            is Step.Volume -> {
+                context.getSystemService(AudioManager::class.java).adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    if (step.up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
+                    AudioManager.FLAG_SHOW_UI
+                )
+                null
+            }
+            is Step.Timer -> start(
+                Intent(AlarmClock.ACTION_SET_TIMER)
+                    .putExtra(AlarmClock.EXTRA_LENGTH, step.minutes * 60)
+                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
             )
             is Step.Tap -> if (service == null) needService
                 else if (service.tap(step.label)) null else "nothing called ${step.label} to tap."
