@@ -58,12 +58,57 @@ import com.dex.dw.core.designsystem.StatusTone
 import com.dex.dw.core.util.Formatters
 import com.dex.dw.data.local.entity.DailyDeviceStatsEntity
 import com.dex.dw.domain.model.MetricValue
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import com.dex.dw.core.designsystem.Bento
+import com.dex.dw.core.designsystem.BentoCenteredHeader
+import com.dex.dw.core.designsystem.BentoLetterBadge
+import com.dex.dw.core.designsystem.BentoPill
+import com.dex.dw.core.designsystem.BentoRoundButton
+import com.dex.dw.core.designsystem.BentoTile
+import com.dex.dw.core.designsystem.MoodFace
+import com.dex.dw.core.designsystem.bentoContentPadding
+import com.dex.dw.core.designsystem.bt
+import com.dex.dw.core.designsystem.moodColor
+import com.dex.dw.core.designsystem.moodKindForUsage
+
+private val WeekdayNames = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+
+private fun fmtMin(m: Long): String {
+    val h = m / 60
+    val r = m % 60
+    return when {
+        h > 0 && r > 0 -> "${h}h ${r}m"
+        h > 0 -> "${h}h"
+        else -> "${r}m"
+    }
+}
 
 @Composable
-fun InsightsScreen(viewModel: InsightsViewModel) {
+fun InsightsScreen(viewModel: InsightsViewModel, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val cal by viewModel.calendar.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var selectedBarIndex by remember(state.selectedRange) { mutableIntStateOf(-1) }
+    var selectedDay by rememberSaveable { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) { viewModel.loadCalendar() }
 
     val csvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
@@ -77,349 +122,259 @@ fun InsightsScreen(viewModel: InsightsViewModel) {
         if (uri != null) viewModel.exportJsonToUri(context, uri)
     }
 
+    val days = cal.minutesByDay
+    val avgMinutes = if (days.isEmpty()) 0L else days.values.sum() / days.size
+    val underGoal = days.count { (d, m) -> m <= (cal.goalByDay[d] ?: 180) }
+    val disciplinePct = if (days.isEmpty()) 0 else underGoal * 100 / days.size
+    val selected = if (selectedDay in days) selectedDay else 0
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
+        contentPadding = bentoContentPadding(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            DexScreenHero(
-                eyebrow = "Insights",
-                title = "Your Time Detoxed",
-                pose = DexPose.HAPPY
+            BentoCenteredHeader(
+                title = "Usage Calendar",
+                subtitle = cal.monthLabel,
+                leading = {
+                    BentoRoundButton(
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "Back",
+                        onClick = onBack
+                    )
+                },
+                trailing = {
+                    BentoRoundButton(
+                        icon = Icons.Outlined.CalendarMonth,
+                        contentDescription = "Month summary",
+                        onClick = { selectedDay = 0 }
+                    )
+                }
             )
         }
+
+        // Calendar grid
         item {
-            DexEnterItem(index = 0) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)
-                ) {
-                    InsightsRange.entries.forEach { range ->
-                        FilterChip(
-                            selected = state.selectedRange == range,
-                            onClick = { viewModel.selectRange(range) },
-                            label = { Text(range.label) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WeekdayNames.forEach { name ->
+                        Text(
+                            text = name,
+                            style = bt(10f, FontWeight.SemiBold, color = Bento.Muted),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
-            }
-        }
-
-        state.exportMessage?.let { msg ->
-            item {
-                DexGroupedSurface {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.xs),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(msg, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        TextButton(onClick = viewModel::clearMessage) { Text("Dismiss") }
-                    }
-                }
-            }
-        }
-
-        val snap = state.snapshot
-        if (snap == null || (snap.dailyTrend.isEmpty() && snap.categoryBreakdown.isEmpty())) {
-            item {
-                DexEmptyState(
-                    icon = Icons.Outlined.BarChart,
-                    title = "No historical data yet",
-                    description = if (state.hasUsagePermission) {
-                        "Usage trends and category breakdowns appear as Dex DW syncs daily device records."
-                    } else {
-                        "Grant Usage Access in Settings to collect real screen-time history."
-                    }
-                )
-            }
-        } else {
-            item {
-                DexGroupedSurface {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(DexTheme.spacing.md),
-                        horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
-                    ) {
-                        val wowText = when (val w = snap.weekOverWeekChangePercent) {
-                            is MetricValue.Available -> if (w.value > 0) "+${w.value}%" else "${w.value}%"
-                            is MetricValue.Unavailable -> "—"
-                            MetricValue.PermissionRequired -> "—"
-                        }
-                        DexMetricColumn(
-                            label = "Change",
-                            value = wowText,
-                            supportingText = "vs prior",
-                            tone = when (val w = snap.weekOverWeekChangePercent) {
-                                is MetricValue.Available -> if (w.value > 10) StatusTone.WARNING else StatusTone.SUCCESS
-                                else -> StatusTone.NEUTRAL
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        DexMetricColumn(
-                            label = "Focus",
-                            value = Formatters.formatMinutes(snap.focusMinutesInRange.toInt()),
-                            supportingText = state.selectedRange.label,
-                            modifier = Modifier.weight(1f)
-                        )
-                        val resistText = when (val r = snap.resistRatePercent) {
-                            is MetricValue.Available -> "${r.value}%"
-                            is MetricValue.Unavailable -> "—"
-                            MetricValue.PermissionRequired -> "—"
-                        }
-                        DexMetricColumn(
-                            label = "Resisted",
-                            value = resistText,
-                            supportingText = "Mindful",
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    DexHairlineDivider()
-
-                    Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
-                        val selectedDay = snap.dailyTrend.getOrNull(selectedBarIndex)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Daily screen time",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                text = if (selectedDay != null) {
-                                    "${Formatters.formatShortDateKey(selectedDay.dateKey)}: ${Formatters.formatDuration(selectedDay.totalForegroundMillis)}"
-                                } else {
-                                    "Tap bar for detail"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (selectedDay != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(DexTheme.spacing.sm))
-                        val maxMs = maxOf(
-                            snap.dailyTrend.maxOf { it.totalForegroundMillis },
-                            snap.dailyTrend.maxOf { it.dailyGoalMinutes * 60_000L },
-                            60_000L
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .width(38.dp)
-                                    .fillMaxHeight(),
-                                verticalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = Formatters.formatDuration(maxMs),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = Formatters.formatDuration(maxMs / 2L),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "0m",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            DailyUsageBarChart(
-                                days = snap.dailyTrend,
-                                maxValMillis = maxMs,
-                                selectedIndex = selectedBarIndex,
-                                onSelectIndex = { selectedBarIndex = it },
+                val cells = List(cal.firstWeekday) { 0 } + (1..cal.daysInMonth).toList()
+                cells.chunked(7).forEach { week ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        week.forEach { d ->
+                            val minutes = days[d]
+                            Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .fillMaxHeight()
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(DexTheme.spacing.xs))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 44.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = snap.dailyTrend.firstOrNull()?.let { Formatters.formatShortDateKey(it.dateKey) } ?: "",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "Dashed line = goal",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = snap.dailyTrend.lastOrNull()?.let { Formatters.formatShortDateKey(it.dateKey) } ?: "",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (state.topApps.isNotEmpty()) {
-                item { DexSectionHeader(title = "Top apps") }
-                item {
-                    DexGroupedSurface {
-                        Column(
-                            modifier = Modifier.padding(DexTheme.spacing.md),
-                            verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)
-                        ) {
-                            state.topApps.forEach { app ->
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            "${app.appName} (${app.launchCount})",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            "${Formatters.formatDuration(app.totalMillis)} · ${(app.shareFraction * 100).toInt()}%",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    DexProgressBar(progress = app.shareFraction)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (snap.categoryBreakdown.isNotEmpty()) {
-                item { DexSectionHeader(title = "Categories") }
-                item {
-                    DexGroupedSurface {
-                        Column(
-                            modifier = Modifier.padding(DexTheme.spacing.md),
-                            verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)
-                        ) {
-                            snap.categoryBreakdown.forEach { item ->
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(item.category.displayName, style = MaterialTheme.typography.bodyMedium)
-                                        Text(
-                                            "${Formatters.formatDuration(item.totalMillis)} · ${(item.shareFraction * 100).toInt()}%",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    DexProgressBar(progress = item.shareFraction)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (snap.recommendations.isNotEmpty()) {
-                item { DexSectionHeader(title = "Observations") }
-                item {
-                    DexGroupedSurface {
-                        snap.recommendations.forEachIndexed { index, rec ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(DexTheme.spacing.md)
+                                    .aspectRatio(1f),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text(rec.title, style = MaterialTheme.typography.titleMedium)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    rec.rationale,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                when {
+                                    d == 0 -> Unit
+                                    minutes != null -> {
+                                        val kind = moodKindForUsage(minutes, cal.goalByDay[d] ?: 180)
+                                        val isSel = d == selected
+                                        MoodFace(
+                                            kind = kind,
+                                            background = moodColor(kind),
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .then(
+                                                    if (isSel) Modifier.border(3.dp, Bento.Ink, RoundedCornerShape(12.dp))
+                                                    else Modifier
+                                                )
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable { selectedDay = if (isSel) 0 else d }
+                                        )
+                                    }
+                                    else -> Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Bento.Gray)
+                                    )
+                                }
                             }
-                            if (index < snap.recommendations.lastIndex) DexHairlineDivider()
                         }
+                        repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
         }
 
-        if (state.recentInterventions.isNotEmpty()) {
-            item { DexSectionHeader(title = "Recent mindful pauses") }
+        // Summary tile
+        item {
+            val goalForSel = cal.goalByDay[selected] ?: 180
+            val selMinutes = days[selected]
+            val tileColor: Color
+            val label: String
+            val headline: String
+            val body: String
+            if (selMinutes != null) {
+                val kind = moodKindForUsage(selMinutes, goalForSel)
+                tileColor = moodColor(kind)
+                val date = java.time.LocalDate.of(cal.year, cal.month, selected)
+                label = "${WeekdayNames[date.dayOfWeek.value % 7]}, ${cal.monthLabel.substringBefore(",").take(3)} $selected"
+                headline = fmtMin(selMinutes)
+                val diff = selMinutes - goalForSel
+                body = if (diff > 0) "${fmtMin(diff)} over your goal. Tomorrow is a fresh start."
+                else "${fmtMin(-diff)} under your goal. Nice work."
+            } else {
+                tileColor = Bento.Mint
+                label = "Monthly Usage Summary"
+                if (days.isEmpty()) {
+                    headline = "No data"
+                    body = "Usage shows up here once Dex has synced a day."
+                } else {
+                    val ratio = days.entries.sumOf { it.value.toDouble() } /
+                        days.size / (cal.goalByDay.values.average().takeIf { !it.isNaN() } ?: 180.0)
+                    headline = if (ratio < 0.85) "Happy" else if (ratio < 1.0) "Calm" else "Hooked"
+                    body = "Under goal on $underGoal of ${days.size} days. Keep up the good vibes!"
+                }
+            }
+            BentoTile(color = tileColor, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(label, style = bt(12f, FontWeight.SemiBold))
+                        Text(
+                            headline,
+                            style = bt(34f, FontWeight.ExtraBold, -1f),
+                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                        )
+                        Text(body, style = bt(12f, FontWeight.Medium), modifier = Modifier.widthIn(max = 190.dp))
+                    }
+                    Canvas(modifier = Modifier.size(width = 86.dp, height = 67.dp)) {
+                        val sx = size.width / 90f
+                        val stroke = Stroke(width = 6f * sx, cap = StrokeCap.Round)
+                        val eyes = Path().apply {
+                            moveTo(6f * sx, 16f * sx); quadraticTo(16f * sx, 26f * sx, 28f * sx, 16f * sx)
+                            moveTo(54f * sx, 16f * sx); quadraticTo(64f * sx, 26f * sx, 76f * sx, 16f * sx)
+                        }
+                        val smile = Path().apply {
+                            moveTo(8f * sx, 40f * sx); quadraticTo(45f * sx, 74f * sx, 82f * sx, 40f * sx)
+                        }
+                        drawPath(eyes, Color(0xFF111111), style = stroke)
+                        drawPath(smile, Color(0xFF111111), style = stroke)
+                    }
+                }
+            }
+        }
+
+        // 3 stats
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CalStat("Average", if (days.isEmpty()) "—" else fmtMin(avgMinutes), "per day", Modifier.weight(1f).fillMaxHeight())
+                CalStat("Focus", "${cal.completedFocusSessions}", "sessions", Modifier.weight(1f).fillMaxHeight())
+                CalStat("Discipline", if (days.isEmpty()) "—" else "$disciplinePct%", "under goal", Modifier.weight(1f).fillMaxHeight())
+            }
+        }
+
+        // Top apps
+        if (state.topApps.isNotEmpty()) {
             item {
-                DexGroupedSurface {
-                    state.recentInterventions.forEachIndexed { index, log ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(Color.White)
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        "Top apps, ${state.selectedRange.label.lowercase()}",
+                        style = bt(13f, FontWeight.Bold),
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
+                    state.topApps.take(6).forEachIndexed { i, app ->
+                        if (i > 0) Box(Modifier.fillMaxWidth().height(1.5.dp).background(Bento.Gray))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            BentoLetterBadge(
+                                letter = app.appName.take(1).uppercase(),
+                                color = Bento.TileCycle[i % Bento.TileCycle.size]
+                            )
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(log.appName, style = MaterialTheme.typography.titleMedium)
+                                Text(app.appName, style = bt(14f, FontWeight.Bold), maxLines = 1)
                                 Text(
-                                    "${log.intention} · ${Formatters.formatTimestamp(log.timestampMillis)}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    "${(app.shareFraction * 100).toInt()}% of usage, ${app.launchCount} opens",
+                                    style = bt(12f, FontWeight.Medium, color = Bento.Muted)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            DexStatusChip(
-                                text = when (log.outcome) {
-                                    "RETURNED_HOME" -> "Resisted"
-                                    "PROCEEDED" -> "Opened"
-                                    else -> log.outcome
-                                },
-                                tone = if (log.outcome == "RETURNED_HOME") StatusTone.SUCCESS else StatusTone.NEUTRAL
-                            )
+                            Text(fmtMin(app.totalMillis / 60_000L), style = bt(14f, FontWeight.Bold))
                         }
-                        if (index < state.recentInterventions.lastIndex) DexHairlineDivider()
                     }
                 }
             }
         }
 
-        item { DexSectionHeader(title = "Export") }
+        // Export
         item {
-            DexEnterItem(index = 1) {
-                DexGroupedSurface {
-                    Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
-                        Text(
-                            "Save your local screen-time, focus, and challenge records as CSV or JSON.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(DexTheme.spacing.sm))
-                        Row(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)) {
-                            OutlinedButton(onClick = { csvLauncher.launch("dex-dw-report.csv") }) {
-                                Text("Export CSV")
-                            }
-                            OutlinedButton(onClick = { jsonLauncher.launch("dex-dw-report.json") }) {
-                                Text("Export JSON")
-                            }
-                        }
-                    }
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                BentoPill(
+                    text = "Export CSV",
+                    outlined = true,
+                    onClick = { csvLauncher.launch("dex-dw-usage.csv") },
+                    modifier = Modifier.weight(1f)
+                )
+                BentoPill(
+                    text = "Export JSON",
+                    outlined = true,
+                    onClick = { jsonLauncher.launch("dex-dw-report.json") },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
+        state.exportMessage?.let { msg ->
+            item {
+                Text(
+                    text = msg,
+                    style = bt(12f, FontWeight.SemiBold, color = Bento.Muted),
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp)
+                        .clickable { viewModel.clearMessage() }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalStat(label: String, value: String, sub: String, modifier: Modifier = Modifier) {
+    BentoTile(color = Bento.Gray, radius = 22.dp, padding = 14.dp, modifier = modifier) {
+        Text(label, style = bt(11f, FontWeight.SemiBold, color = Bento.Muted))
+        Text(
+            value,
+            style = bt(20f, FontWeight.ExtraBold, -0.4f),
+            modifier = Modifier.padding(top = 20.dp)
+        )
+        Text(sub, style = bt(10f, FontWeight.Medium, color = Bento.Muted))
     }
 }
 

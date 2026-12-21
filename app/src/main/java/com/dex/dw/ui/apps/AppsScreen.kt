@@ -76,6 +76,32 @@ import com.dex.dw.core.util.Formatters
 import com.dex.dw.data.local.entity.CategoryRuleEntity
 import com.dex.dw.data.local.entity.ScheduleBlockEntity
 import com.dex.dw.domain.model.AppCategory
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import com.dex.dw.core.designsystem.Bento
+import com.dex.dw.core.designsystem.BentoChip
+import com.dex.dw.core.designsystem.BentoPageHeader
+import com.dex.dw.core.designsystem.BentoRoundButton
+import com.dex.dw.core.designsystem.BentoSwitch
+import com.dex.dw.core.designsystem.BentoTag
+import com.dex.dw.core.designsystem.BentoTile
+import com.dex.dw.core.designsystem.LocalBentoToast
+import com.dex.dw.core.designsystem.bentoContentPadding
+import com.dex.dw.core.designsystem.bt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,6 +109,7 @@ fun AppsScreen(viewModel: AppsViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val toast = LocalBentoToast.current
 
     var selectedApp by remember { mutableStateOf<AppRowUi?>(null) }
     var showSchedulesDialog by remember { mutableStateOf(false) }
@@ -98,16 +125,22 @@ fun AppsScreen(viewModel: AppsViewModel) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val nowMs = System.currentTimeMillis()
+    val lockedCount = state.apps.count {
+        it.rule?.isBlocked == true || (it.rule?.temporaryBlockUntilMillis ?: 0L) > nowMs
+    }
+    val activeSchedules = state.schedules.count { it.enabled }
+    val gridRows = state.apps.withIndex().toList().chunked(2)
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)
+        contentPadding = bentoContentPadding(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            DexScreenHero(
-                eyebrow = "Keep your bad habits in check",
-                title = "Control Your Scroll, Not Algorithms",
-                pose = DexPose.WALK2
+            BentoPageHeader(
+                title = "App Guard",
+                subtitle = "$lockedCount locked, $activeSchedules schedule${if (activeSchedules == 1) "" else "s"}"
             )
         }
         if (!state.accessibilityEnabled) {
@@ -138,107 +171,128 @@ fun AppsScreen(viewModel: AppsViewModel) {
         }
 
         item {
-            DexEnterItem(index = 0) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)
-                ) {
-                    OutlinedTextField(
-                        value = state.searchQuery,
-                        onValueChange = viewModel::setSearchQuery,
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text("Search apps") },
-                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                        singleLine = true
-                    )
-                    IconButton(onClick = { showCategoriesDialog = true }) {
-                        Icon(Icons.Outlined.Category, contentDescription = "Category rules")
-                    }
-                    IconButton(onClick = { showSchedulesDialog = true }) {
-                        Icon(Icons.Outlined.Schedule, contentDescription = "Schedules")
-                    }
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BentoSearchField(
+                    value = state.searchQuery,
+                    onValueChange = viewModel::setSearchQuery,
+                    placeholder = "Search apps",
+                    modifier = Modifier.weight(1f)
+                )
+                BentoRoundButton(
+                    icon = Icons.Outlined.Category,
+                    contentDescription = "Category rules",
+                    onClick = { showCategoriesDialog = true }
+                )
+                BentoRoundButton(
+                    icon = Icons.Outlined.Schedule,
+                    contentDescription = "Schedules",
+                    onClick = { showSchedulesDialog = true }
+                )
             }
         }
 
         item {
-            DexEnterItem(index = 1) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)
-                ) {
-                    AppFilterMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = state.filterMode == mode,
-                            onClick = { viewModel.setFilterMode(mode) },
-                            label = { Text(mode.label) }
-                        )
-                    }
-                    FilterChip(
-                        selected = state.includeSystemApps,
-                        onClick = { viewModel.setIncludeSystemApps(!state.includeSystemApps) },
-                        label = { Text("System") }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AppFilterMode.entries.forEach { mode ->
+                    BentoChip(
+                        text = mode.label,
+                        selected = state.filterMode == mode,
+                        onClick = { viewModel.setFilterMode(mode) }
                     )
                 }
+                BentoChip(
+                    text = "System",
+                    selected = state.includeSystemApps,
+                    onClick = { viewModel.setIncludeSystemApps(!state.includeSystemApps) }
+                )
             }
         }
 
         item {
-            DexEnterItem(index = 2) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.xs)
-                ) {
-                    FilterChip(
-                        selected = state.selectedCategoryFilter == null,
-                        onClick = { viewModel.setCategoryFilter(null) },
-                        label = { Text("All categories") }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BentoChip(
+                    text = "All categories",
+                    selected = state.selectedCategoryFilter == null,
+                    onClick = { viewModel.setCategoryFilter(null) }
+                )
+                AppCategory.entries.forEach { cat ->
+                    BentoChip(
+                        text = cat.displayName,
+                        selected = state.selectedCategoryFilter == cat,
+                        onClick = {
+                            viewModel.setCategoryFilter(
+                                if (state.selectedCategoryFilter == cat) null else cat
+                            )
+                        }
                     )
-                    AppCategory.entries.forEach { cat ->
-                        FilterChip(
-                            selected = state.selectedCategoryFilter == cat,
-                            onClick = {
-                                viewModel.setCategoryFilter(
-                                    if (state.selectedCategoryFilter == cat) null else cat
-                                )
-                            },
-                            label = { Text(cat.displayName) }
-                        )
-                    }
                 }
             }
         }
 
         if (state.isLoading) {
-            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Bento.Ink) }
         }
 
         if (!state.isLoading && state.apps.isEmpty()) {
             item {
-                DexEmptyState(
-                    icon = Icons.Outlined.Apps,
-                    title = "No matching apps",
-                    description = "Try clearing your search query or switching filters."
+                Text(
+                    text = "No apps match. Try a different name.",
+                    style = bt(14f, FontWeight.SemiBold, color = Bento.Muted),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 30.dp)
                 )
             }
         } else {
-            item {
-                DexGroupedSurface {
-                    state.apps.forEachIndexed { index, row ->
-                        AppListItem(
+            items(gridRows, key = { it.first().value.info.packageName }) { pair ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    pair.forEach { (index, row) ->
+                        AppGuardTile(
                             row = row,
+                            color = Bento.TileCycle[index % Bento.TileCycle.size],
                             hasUsagePermission = state.hasUsagePermission,
-                            onClick = { selectedApp = row }
+                            onOpen = { selectedApp = row },
+                            onToggle = { on ->
+                                val r = row.rule
+                                viewModel.updateAppRule(
+                                    packageName = row.info.packageName,
+                                    customCategory = r?.customCategory?.let { AppCategory.fromString(it) },
+                                    isBlocked = on,
+                                    dailyLimitMinutes = r?.dailyLimitMinutes,
+                                    weeklyLimitMinutes = r?.weeklyLimitMinutes,
+                                    temporaryBlockUntilMillis = if (on) r?.temporaryBlockUntilMillis else null,
+                                    mindfulPauseEnabled = r?.mindfulPauseEnabled ?: false,
+                                    mindfulDelaySeconds = r?.mindfulDelaySeconds ?: state.defaultMindfulDelaySec,
+                                    graceMinutes = r?.graceMinutes ?: 5
+                                )
+                                toast(if (on) "${row.info.appName} is now blocked" else "${row.info.appName} unlocked")
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
-                        if (index < state.apps.lastIndex) {
-                            DexHairlineDivider(modifier = Modifier.padding(start = 60.dp))
-                        }
                     }
+                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -289,74 +343,107 @@ fun AppsScreen(viewModel: AppsViewModel) {
 }
 
 @Composable
-private fun AppListItem(
+private fun BentoSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        textStyle = bt(14f, FontWeight.SemiBold),
+        cursorBrush = SolidColor(Bento.Ink),
+        modifier = modifier.onFocusChanged { focused = it.isFocused },
+        decorationBox = { inner ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(Bento.Gray)
+                    .border(2.dp, if (focused) Bento.Ink else Color.Transparent, CircleShape)
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+            ) {
+                if (value.isEmpty()) {
+                    Text(placeholder, style = bt(14f, FontWeight.SemiBold, color = Bento.Muted))
+                }
+                inner()
+            }
+        }
+    )
+}
+
+@Composable
+private fun AppGuardTile(
     row: AppRowUi,
+    color: Color,
     hasUsagePermission: Boolean,
-    onClick: () -> Unit
+    onOpen: () -> Unit,
+    onToggle: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val now = System.currentTimeMillis()
     val rule = row.rule
     val isTempBlocked = (rule?.temporaryBlockUntilMillis ?: 0L) > now
-    val isBlocked = rule?.isBlocked == true || isTempBlocked
+    val locked = rule?.isBlocked == true || isTempBlocked
+    val tag = when {
+        isTempBlocked -> "Temp blocked"
+        rule?.isBlocked == true -> "Blocked"
+        rule?.dailyLimitMinutes != null -> "${rule.dailyLimitMinutes}m/day limit"
+        rule?.weeklyLimitMinutes != null -> "${rule.weeklyLimitMinutes}m/week limit"
+        rule?.mindfulPauseEnabled == true -> "${rule.mindfulDelaySeconds}s pause"
+        else -> "Open"
+    }
 
-    val ruleSummary = buildList {
-        if (isBlocked) add(if (isTempBlocked) "Temp blocked" else "Blocked")
-        rule?.dailyLimitMinutes?.let { add("${it}m/d") }
-        rule?.weeklyLimitMinutes?.let { add("${it}m/w") }
-        if (rule?.mindfulPauseEnabled == true) add("${rule.mindfulDelaySeconds}s pause")
-    }.joinToString(" · ")
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
-        verticalAlignment = Alignment.CenterVertically
+    BentoTile(
+        color = color,
+        modifier = modifier.heightIn(min = 138.dp),
+        onClick = onOpen
     ) {
-        if (row.icon != null) {
-            Image(
-                bitmap = row.icon,
-                contentDescription = row.info.appName,
-                modifier = Modifier.size(34.dp)
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Outlined.Apps,
-                contentDescription = null,
-                modifier = Modifier.size(34.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White),
+                contentAlignment = Alignment.Center
+            ) {
+                if (row.icon != null) {
+                    Image(
+                        bitmap = row.icon,
+                        contentDescription = row.info.appName,
+                        modifier = Modifier.size(30.dp)
+                    )
+                } else {
+                    Text(row.info.appName.take(1).uppercase(), style = bt(16f, FontWeight.ExtraBold))
+                }
+            }
+            BentoSwitch(checked = locked, onCheckedChange = onToggle)
         }
-        Spacer(modifier = Modifier.width(DexTheme.spacing.sm))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = row.info.appName,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = buildString {
-                    append(row.info.effectiveCategory.displayName)
-                    if (ruleSummary.isNotEmpty()) {
-                        append(" · ")
-                        append(ruleSummary)
-                    }
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (isBlocked) DexTheme.semantic.danger else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (hasUsagePermission) {
-            Spacer(modifier = Modifier.width(DexTheme.spacing.xs))
-            Text(
-                text = Formatters.formatDuration(row.todayUsageMillis),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
+        Spacer(modifier = Modifier.weight(1f))
+        Text(
+            text = row.info.appName,
+            style = bt(16f, FontWeight.Bold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 12.dp)
+        )
+        Text(
+            text = if (hasUsagePermission) {
+                "${Formatters.formatDuration(row.todayUsageMillis)} today"
+            } else {
+                row.info.effectiveCategory.displayName
+            },
+            style = bt(12f, FontWeight.SemiBold, color = Bento.Ink.copy(alpha = 0.7f)),
+            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
+        )
+        BentoTag(text = tag, dark = locked)
     }
 }
 

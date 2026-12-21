@@ -64,10 +64,31 @@ import com.dex.dw.data.local.entity.ChallengeEntity
 import com.dex.dw.domain.challenges.ChallengeRuleType
 import com.dex.dw.domain.model.AppCategory
 import com.dex.dw.domain.model.MetricValue
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import com.dex.dw.core.designsystem.Bento
+import com.dex.dw.core.designsystem.BentoCenteredHeader
+import com.dex.dw.core.designsystem.BentoPill
+import com.dex.dw.core.designsystem.BentoProgress
+import com.dex.dw.core.designsystem.BentoRoundButton
+import com.dex.dw.core.designsystem.BentoTag
+import com.dex.dw.core.designsystem.BentoTile
+import com.dex.dw.core.designsystem.DexMascot
+import com.dex.dw.core.designsystem.bentoContentPadding
+import com.dex.dw.core.designsystem.bt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChallengesScreen(viewModel: ChallengesViewModel) {
+fun ChallengesScreen(viewModel: ChallengesViewModel, onBack: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     var showCreateSheet by remember { mutableStateOf(false) }
@@ -82,248 +103,279 @@ fun ChallengesScreen(viewModel: ChallengesViewModel) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val tileColors = listOf(Bento.Peach, Bento.Mint, Bento.Sky, Bento.Pink)
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
+        contentPadding = bentoContentPadding(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            DexScreenHero(
-                eyebrow = "Challenges",
-                title = "Level up with Dex",
-                pose = DexPose.EXCITED
+            BentoCenteredHeader(
+                title = "Challenges",
+                leading = {
+                    BentoRoundButton(
+                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "Back",
+                        onClick = onBack
+                    )
+                },
+                trailing = {
+                    BentoRoundButton(
+                        icon = Icons.Outlined.Refresh,
+                        contentDescription = "Evaluate challenges",
+                        onClick = { viewModel.evaluateNow() }
+                    )
+                }
             )
         }
+
         state.gamification?.let { gamif ->
             item {
-                DexGroupedSurface {
-                    Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "Level ${gamif.levelProgress.level} · ${gamif.levelProgress.totalXp} XP",
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                val scoreText = when (val s = gamif.disciplineScore) {
-                                    is MetricValue.Available -> "Discipline score ${s.value}/100"
-                                    is MetricValue.Unavailable -> s.reason
-                                    MetricValue.PermissionRequired -> "Usage access required"
-                                }
-                                Text(
-                                    scoreText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            IconButton(
-                                onClick = { viewModel.evaluateNow() },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    Icons.Outlined.Refresh,
-                                    contentDescription = "Evaluate challenges",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(DexTheme.spacing.xs))
-                        DexProgressBar(progress = gamif.levelProgress.progressFraction)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            "${gamif.achievements.count { it.unlocked }}/${gamif.achievements.size} achievements unlocked",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    DexHairlineDivider()
+                BentoTile(color = Bento.Yellow, modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(DexTheme.spacing.md),
-                        horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        DexMetricColumn(
-                            label = "Best focus",
-                            value = "${gamif.personalRecords.longestFocusMinutes}m",
-                            supportingText = "${gamif.personalRecords.totalFocusMinutes}m total",
-                            modifier = Modifier.weight(1f)
-                        )
-                        DexMetricColumn(
-                            label = "Best streak",
-                            value = "${maxOf(gamif.personalRecords.bestDailyStreak, gamif.personalRecords.bestFocusStreak)}d",
-                            supportingText = "Personal best",
-                            modifier = Modifier.weight(1f)
-                        )
-                        DexMetricColumn(
-                            label = "Resists",
-                            value = "${gamif.personalRecords.totalMindfulResists}",
-                            supportingText = "Mindful",
-                            modifier = Modifier.weight(1f)
-                        )
+                        DexMascot(pose = DexPose.HAPPY, size = 62.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Level ${gamif.levelProgress.level}",
+                                style = bt(26f, FontWeight.ExtraBold, -0.6f)
+                            )
+                            val toNext = (gamif.levelProgress.xpRequiredForNextLevel -
+                                gamif.levelProgress.xpIntoCurrentLevel).coerceAtLeast(0)
+                            Text(
+                                "${gamif.levelProgress.totalXp} XP, $toNext to next level",
+                                style = bt(12f, FontWeight.SemiBold)
+                            )
+                        }
                     }
+                    BentoProgress(
+                        fraction = gamif.levelProgress.progressFraction,
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
+                    val scoreText = when (val s = gamif.disciplineScore) {
+                        is MetricValue.Available -> "Discipline score ${s.value}/100"
+                        is MetricValue.Unavailable -> s.reason
+                        MetricValue.PermissionRequired -> "Usage access required"
+                    }
+                    Text(
+                        text = "$scoreText · ${gamif.achievements.count { it.unlocked }}/${gamif.achievements.size} achievements",
+                        style = bt(12f, FontWeight.SemiBold, color = Bento.Ink.copy(alpha = 0.7f)),
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
+                }
+            }
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StatTile(
+                        label = "Best focus",
+                        value = "${gamif.personalRecords.longestFocusMinutes}m",
+                        sub = "${gamif.personalRecords.totalFocusMinutes}m total",
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                    StatTile(
+                        label = "Best streak",
+                        value = "${maxOf(gamif.personalRecords.bestDailyStreak, gamif.personalRecords.bestFocusStreak)}d",
+                        sub = "Personal best",
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                    StatTile(
+                        label = "Resists",
+                        value = "${gamif.personalRecords.totalMindfulResists}",
+                        sub = "Mindful",
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
                 }
             }
         }
 
         item {
-            DexEnterItem(index = 0) {
-                DexSectionHeader(
-                    title = "Active",
-                    actionLabel = "Custom",
-                    onActionClick = { showCreateSheet = true }
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 6.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Active", style = bt(17f, FontWeight.ExtraBold, -0.2f))
+                BentoPill(text = "Custom", onClick = { showCreateSheet = true }, small = true)
             }
         }
 
         if (state.activeChallenges.isEmpty()) {
             item {
-                DexEmptyState(
-                    icon = Icons.Outlined.Flag,
-                    title = "No active challenges",
-                    description = "Choose a template below or create a custom challenge."
+                Text(
+                    "No active challenges. Choose a template below or create a custom one.",
+                    style = bt(13f, FontWeight.SemiBold, color = Bento.Muted),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
                 )
             }
         } else {
-            item {
-                DexGroupedSurface {
-                    state.activeChallenges.forEachIndexed { index, challenge ->
-                        ChallengeRow(
-                            challenge = challenge,
-                            onCancel = { viewModel.cancelChallenge(challenge) }
+            itemsIndexed(state.activeChallenges) { index, challenge ->
+                BentoTile(
+                    color = tileColors[index % tileColors.size],
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(challenge.title, style = bt(16f, FontWeight.Bold))
+                            Text(
+                                challenge.description,
+                                style = bt(12f, FontWeight.SemiBold, color = Bento.Ink.copy(alpha = 0.7f))
+                            )
+                        }
+                        BentoTag(text = "${challenge.progressPercent}%")
+                    }
+                    BentoProgress(
+                        fraction = challenge.progressPercent / 100f,
+                        modifier = Modifier.padding(top = 14.dp)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "${Formatters.formatTimestamp(challenge.startTimeMillis)} – ${Formatters.formatTimestamp(challenge.endTimeMillis)}",
+                            style = bt(11f, FontWeight.SemiBold, color = Bento.Ink.copy(alpha = 0.7f)),
+                            modifier = Modifier.weight(1f)
                         )
-                        if (index < state.activeChallenges.lastIndex) DexHairlineDivider()
+                        BentoPill(
+                            text = "Cancel",
+                            onClick = { viewModel.cancelChallenge(challenge) },
+                            outlined = true,
+                            small = true
+                        )
                     }
                 }
             }
         }
 
-        item { DexSectionHeader(title = "Templates") }
+        item { SectionTitle("Templates") }
         item {
-            DexEnterItem(index = 1) {
-                DexGroupedSurface {
-                    state.templates.forEachIndexed { index, template ->
-                        val alreadyActive = state.activeChallenges.any { it.templateKey == template.templateKey }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(template.title, style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    template.description,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    "${Formatters.formatMinutes(template.durationMinutes)} · +${template.xpReward} XP",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            TextButton(
-                                enabled = !alreadyActive,
-                                onClick = { viewModel.startTemplate(template) }
-                            ) {
-                                Text(if (alreadyActive) "Active" else "Start")
-                            }
+            WhiteCard {
+                state.templates.forEachIndexed { index, template ->
+                    val alreadyActive = state.activeChallenges.any { it.templateKey == template.templateKey }
+                    if (index > 0) HairlineRow()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(template.title, style = bt(14f, FontWeight.Bold))
+                            Text(
+                                template.description,
+                                style = bt(12f, FontWeight.Medium, color = Bento.Muted)
+                            )
+                            Text(
+                                "${Formatters.formatMinutes(template.durationMinutes)} · +${template.xpReward} XP",
+                                style = bt(11f, FontWeight.SemiBold, color = Bento.Muted)
+                            )
                         }
-                        if (index < state.templates.lastIndex) DexHairlineDivider()
+                        BentoPill(
+                            text = if (alreadyActive) "Active" else "Start",
+                            enabled = !alreadyActive,
+                            onClick = { viewModel.startTemplate(template) },
+                            small = true
+                        )
                     }
                 }
             }
         }
 
         if (state.completedChallenges.isNotEmpty() || state.pastChallenges.isNotEmpty()) {
-            item { DexSectionHeader(title = "Challenge history") }
+            item { SectionTitle("Challenge history") }
             item {
                 val history = (state.completedChallenges + state.pastChallenges)
                     .sortedByDescending { it.endTimeMillis }
                     .take(10)
-                DexGroupedSurface {
+                WhiteCard {
                     history.forEachIndexed { index, challenge ->
+                        if (index > 0) HairlineRow()
                         ChallengeRow(challenge = challenge, onCancel = null)
-                        if (index < history.lastIndex) DexHairlineDivider()
                     }
                 }
             }
         }
 
         state.gamification?.let { gamif ->
-            item { DexSectionHeader(title = "Achievements") }
+            item { SectionTitle("Achievements") }
             item {
-                DexGroupedSurface {
+                WhiteCard {
                     gamif.achievements.forEachIndexed { index, ach ->
+                        if (index > 0) HairlineRow()
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (ach.unlocked) Bento.Yellow else Bento.Gray),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.EmojiEvents,
                                     contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = if (ach.unlocked) DexTheme.semantic.success else MaterialTheme.colorScheme.onSurfaceVariant
+                                    tint = Bento.Ink,
+                                    modifier = Modifier.size(20.dp)
                                 )
-                                Spacer(modifier = Modifier.width(DexTheme.spacing.sm))
-                                Column {
-                                    Text(ach.title, style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        ach.description,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            DexStatusChip(
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(ach.title, style = bt(14f, FontWeight.Bold))
+                                Text(ach.description, style = bt(12f, FontWeight.Medium, color = Bento.Muted))
+                            }
+                            BentoTag(
                                 text = if (ach.unlocked) "Earned" else "${ach.currentValue}/${ach.targetValue}",
-                                tone = if (ach.unlocked) StatusTone.SUCCESS else StatusTone.NEUTRAL
+                                dark = ach.unlocked
                             )
                         }
-                        if (index < gamif.achievements.lastIndex) DexHairlineDivider()
                     }
                 }
             }
 
             if (gamif.recentXp.isNotEmpty()) {
-                item { DexSectionHeader(title = "XP history") }
+                item { SectionTitle("XP history") }
                 item {
                     val rows = gamif.recentXp.take(12)
-                    DexGroupedSurface {
+                    WhiteCard {
                         rows.forEachIndexed { index, tx ->
+                            if (index > 0) HairlineRow()
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(tx.description, style = MaterialTheme.typography.bodyMedium)
+                                    Text(tx.description, style = bt(13f, FontWeight.SemiBold))
                                     Text(
                                         Formatters.formatTimestamp(tx.timestampMillis),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        style = bt(11f, FontWeight.Medium, color = Bento.Muted)
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                DexStatusChip(text = "+${tx.amount} XP", tone = StatusTone.PRIMARY)
+                                BentoTag(text = "+${tx.amount} XP")
                             }
-                            if (index < rows.lastIndex) DexHairlineDivider()
                         }
                     }
                 }
@@ -341,6 +393,45 @@ fun ChallengesScreen(viewModel: ChallengesViewModel) {
                 onDismiss = { showCreateSheet = false }
             )
         }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text = text,
+        style = bt(17f, FontWeight.ExtraBold, -0.2f),
+        modifier = Modifier.padding(start = 6.dp, top = 8.dp)
+    )
+}
+
+@Composable
+private fun WhiteCard(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(Color.White)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        content = content
+    )
+}
+
+@Composable
+private fun HairlineRow() {
+    Box(Modifier.fillMaxWidth().height(1.5.dp).background(Bento.Gray))
+}
+
+@Composable
+private fun StatTile(label: String, value: String, sub: String, modifier: Modifier = Modifier) {
+    BentoTile(color = Bento.Gray, radius = 22.dp, padding = 14.dp, modifier = modifier) {
+        Text(label, style = bt(11f, FontWeight.SemiBold, color = Bento.Muted))
+        Text(
+            value,
+            style = bt(20f, FontWeight.ExtraBold, -0.4f),
+            modifier = Modifier.padding(top = 20.dp)
+        )
+        Text(sub, style = bt(10f, FontWeight.Medium, color = Bento.Muted))
     }
 }
 

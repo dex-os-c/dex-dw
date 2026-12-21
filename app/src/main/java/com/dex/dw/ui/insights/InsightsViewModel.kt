@@ -35,6 +35,18 @@ data class TopAppDistributionUi(
     val shareFraction: Float
 )
 
+data class MonthCalendarUi(
+    val monthLabel: String = "",
+    val year: Int = 0,
+    val month: Int = 0,
+    val daysInMonth: Int = 0,
+    /** 0 = Sunday. */
+    val firstWeekday: Int = 0,
+    val minutesByDay: Map<Int, Long> = emptyMap(),
+    val goalByDay: Map<Int, Int> = emptyMap(),
+    val completedFocusSessions: Int = 0
+)
+
 data class InsightsUiState(
     val hasUsagePermission: Boolean = false,
     val selectedRange: InsightsRange = InsightsRange.WEEK,
@@ -73,8 +85,47 @@ class InsightsViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InsightsUiState())
 
+    private val calendarState = MutableStateFlow(MonthCalendarUi())
+    val calendar: StateFlow<MonthCalendarUi> = calendarState
+
     init {
         loadAnalytics(InsightsRange.WEEK)
+        loadCalendar()
+    }
+
+    /** Loads the current month's per-day usage for the Usage Calendar. */
+    fun loadCalendar() {
+        viewModelScope.launch {
+            usageRepository.syncRecentDays(daysBack = 7)
+            val ui = withContext(Dispatchers.IO) {
+                val today = LocalDate.now()
+                val start = today.withDayOfMonth(1)
+                val end = start.plusMonths(1).minusDays(1)
+                val stats = database.usageDao().getStatsRange(start.toString(), end.toString())
+                val sessions = database.focusDao().getAllSessions().count {
+                    it.status == "COMPLETED" && it.dateKey >= start.toString() && it.dateKey <= end.toString()
+                }
+                val minutes = HashMap<Int, Long>()
+                val goals = HashMap<Int, Int>()
+                stats.forEach { row ->
+                    val day = row.dateKey.takeLast(2).toIntOrNull() ?: return@forEach
+                    minutes[day] = row.totalForegroundMillis / 60_000L
+                    goals[day] = row.dailyGoalMinutes
+                }
+                val monthName = start.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
+                MonthCalendarUi(
+                    monthLabel = "$monthName, ${start.year}",
+                    year = start.year,
+                    month = start.monthValue,
+                    daysInMonth = start.lengthOfMonth(),
+                    firstWeekday = start.dayOfWeek.value % 7,
+                    minutesByDay = minutes,
+                    goalByDay = goals,
+                    completedFocusSessions = sessions
+                )
+            }
+            calendarState.value = ui
+        }
     }
 
     fun selectRange(range: InsightsRange) {

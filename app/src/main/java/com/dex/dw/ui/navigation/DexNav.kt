@@ -1,14 +1,14 @@
 package com.dex.dw.ui.navigation
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
@@ -23,10 +23,10 @@ enum class DexDestination(
     val showInBottomBar: Boolean = true
 ) {
     HOME("home", "Home", Icons.Outlined.Home, Icons.Filled.Home),
-    APPS("apps", "Apps", Icons.Outlined.Apps, Icons.Filled.Apps),
+    APPS("apps", "Apps", Icons.Outlined.GridView, Icons.Filled.GridView),
     FOCUS("focus", "Focus", Icons.Outlined.Timer, Icons.Filled.Timer),
-    CHALLENGES("challenges", "Challenges", Icons.Outlined.Flag, Icons.Filled.Flag),
-    INSIGHTS("insights", "Insights", Icons.Outlined.BarChart, Icons.Filled.BarChart),
+    CHALLENGES("challenges", "Challenges", Icons.Outlined.Flag, Icons.Filled.Flag, showInBottomBar = false),
+    INSIGHTS("insights", "Calendar", Icons.Outlined.CalendarMonth, Icons.Filled.CalendarMonth),
     SETTINGS("settings", "Settings", Icons.Outlined.Settings, Icons.Filled.Settings, showInBottomBar = false);
 
     companion object {

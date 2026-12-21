@@ -66,14 +66,46 @@ import com.dex.dw.core.designsystem.StatusTone
 import com.dex.dw.core.util.Formatters
 import com.dex.dw.data.local.entity.FocusProfileEntity
 import com.dex.dw.domain.model.AppCategory
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import com.dex.dw.core.designsystem.Bento
+import com.dex.dw.core.designsystem.BentoChip
+import com.dex.dw.core.designsystem.BentoPageHeader
+import com.dex.dw.core.designsystem.BentoPill
+import com.dex.dw.core.designsystem.BentoTag
+import com.dex.dw.core.designsystem.BentoTile
+import com.dex.dw.core.designsystem.DexMascot
+import com.dex.dw.core.designsystem.LocalBentoToast
+import com.dex.dw.core.designsystem.bentoContentPadding
+import com.dex.dw.core.designsystem.bentoDuration
+import com.dex.dw.core.designsystem.bt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FocusScreen(viewModel: FocusViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val toast = LocalBentoToast.current
     var showCreateProfileSheet by remember { mutableStateOf(false) }
     var pendingStartProfile by remember { mutableStateOf<FocusProfileEntity?>(null) }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -99,191 +131,253 @@ fun FocusScreen(viewModel: FocusViewModel) {
         viewModel.startFocus(context, profile)
     }
 
+    val active = state.activeSession
+    val selected = state.profiles.firstOrNull { it.id == selectedId } ?: state.profiles.firstOrNull()
+    val isBreak = active?.status == "BREAK"
+    val isPaused = active?.status == "PAUSED"
+
+    val totalPhaseMillis = when {
+        active == null -> ((selected?.focusMinutes ?: 25).toLong() * 60_000L).coerceAtLeast(1L)
+        isBreak -> {
+            val profile = state.profiles.firstOrNull { it.id == active.profileId }
+            ((profile?.breakMinutes ?: 5).toLong() * 60_000L).coerceAtLeast(1L)
+        }
+        else -> active.plannedFocusMillis.coerceAtLeast(1L)
+    }
+    val shownMillis = if (active == null) totalPhaseMillis else state.remainingMillis
+    val progress = if (active == null) 0f
+    else 1f - (state.remainingMillis.toFloat() / totalPhaseMillis.toFloat()).coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress,
+        animationSpec = tween(900, easing = LinearEasing),
+        label = "focusRing"
+    )
+    val subtitle = when {
+        active == null -> "Ready when you are"
+        isBreak -> "Break time"
+        isPaused -> "Paused"
+        else -> "Stay with it"
+    }
+    val dexPose = when {
+        active == null -> DexPose.THINK_SIT
+        isPaused -> DexPose.SLEEPY
+        else -> DexPose.IDLE
+    }
+    val dexLine = when {
+        active == null -> "Pick a profile and hit start."
+        isBreak -> "Stretch. I am still watching."
+        isPaused -> "Paused. Your seat is warm."
+        else -> "Eyes up. I am guarding your apps."
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
+        contentPadding = bentoContentPadding(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        item { BentoPageHeader("Focus", "Dex guards your apps while you work") }
+
         item {
-            DexScreenHero(
-                eyebrow = "Focus sessions",
-                title = "Stay in the zone",
-                pose = DexPose.THINK_SIT
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                state.profiles.forEach { profile ->
+                    BentoChip(
+                        text = "${profile.name} ${profile.focusMinutes}m",
+                        selected = profile.id == selected?.id,
+                        onClick = {
+                            if (active != null) toast("End the current session to switch profile")
+                            else selectedId = profile.id
+                        }
+                    )
+                }
+                BentoChip(
+                    text = "+ New",
+                    selected = false,
+                    onClick = { showCreateProfileSheet = true }
+                )
+            }
         }
+
         item {
-            DexEnterItem(index = 0) {
-                val active = state.activeSession
-                DexGroupedSurface {
-                    if (active != null) {
-                        val isBreak = active.status == "BREAK"
-                        val isPaused = active.status == "PAUSED"
-                        val totalPhaseMillis = if (isBreak) {
-                            val profile = state.profiles.firstOrNull { it.id == active.profileId }
-                            ((profile?.breakMinutes ?: 5).toLong() * 60_000L).coerceAtLeast(1L)
-                        } else {
-                            active.plannedFocusMillis.coerceAtLeast(1L)
+            BentoTile(color = Bento.Mint, padding = 16.dp, modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 18.dp)
+                        .size(224.dp)
+                        .align(Alignment.CenterHorizontally),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val stroke = 15.dp.toPx()
+                        val inset = stroke / 2f
+                        val arcSize = Size(size.width - stroke, size.height - stroke)
+                        drawArc(
+                            color = Bento.Ink.copy(alpha = 0.12f),
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                        if (animatedProgress > 0f) {
+                            drawArc(
+                                color = Bento.Ink,
+                                startAngle = -90f,
+                                sweepAngle = 360f * animatedProgress,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = stroke, cap = StrokeCap.Round)
+                            )
                         }
-                        val progress = 1f - (state.remainingMillis.toFloat() / totalPhaseMillis.toFloat()).coerceIn(0f, 1f)
-
-                        Column(modifier = Modifier.padding(DexTheme.spacing.md)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(active.profileName, style = MaterialTheme.typography.titleMedium)
-                                DexStatusChip(
-                                    text = when {
-                                        isBreak -> "Break"
-                                        isPaused -> "Paused"
-                                        else -> "Running"
-                                    },
-                                    tone = if (isBreak) StatusTone.INFO else StatusTone.PRIMARY
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(DexTheme.spacing.sm))
-                            Box(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                DexRing(
-                                    progress = progress,
-                                    tone = if (isBreak) StatusTone.INFO else StatusTone.PRIMARY,
-                                    ringSize = 220.dp,
-                                    strokeWidth = 16.dp
-                                ) {
-                                    Text(
-                                        text = Formatters.formatCountdown(state.remainingMillis),
-                                        style = MaterialTheme.typography.displayLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(DexTheme.spacing.md))
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.sm)) {
-                                if (isBreak) {
-                                    Button(onClick = { viewModel.skipBreak(context) }) {
-                                        Text("Finish break")
-                                    }
-                                } else {
-                                    if (isPaused) {
-                                        Button(onClick = { viewModel.resumeFocus(context) }) {
-                                            Text("Resume")
-                                        }
-                                    } else {
-                                        OutlinedButton(onClick = { viewModel.pauseFocus(context) }) {
-                                            Text("Pause")
-                                        }
-                                    }
-                                    OutlinedButton(onClick = { viewModel.stopFocus(context) }) {
-                                        Text("End")
-                                    }
-                                }
-                            }
-                        }
-                        DexHairlineDivider()
                     }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = Formatters.formatCountdown(shownMillis),
+                            style = bt(54f, FontWeight.ExtraBold, -1.5f, lh = 1f)
+                        )
+                        Text(
+                            text = subtitle,
+                            style = bt(12f, FontWeight.Bold),
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when {
+                        active == null -> BentoPill(
+                            text = "Start",
+                            enabled = selected != null,
+                            onClick = { selected?.let { startWithContextualPermission(it) } },
+                            modifier = Modifier.weight(1f)
+                        )
+                        isBreak -> BentoPill(
+                            text = "Finish break",
+                            onClick = { viewModel.skipBreak(context) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        else -> {
+                            BentoPill(
+                                text = if (isPaused) "Resume" else "Pause",
+                                onClick = {
+                                    if (isPaused) viewModel.resumeFocus(context)
+                                    else viewModel.pauseFocus(context)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            BentoPill(
+                                text = "End",
+                                outlined = true,
+                                onClick = { viewModel.stopFocus(context) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
-                    Row(
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BentoTile(
+                    color = Bento.Lavender,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .heightIn(min = 150.dp)
+                ) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(DexTheme.spacing.md),
-                        horizontalArrangement = Arrangement.spacedBy(DexTheme.spacing.md)
+                            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 5.dp))
+                            .background(Color.White)
+                            .padding(horizontal = 13.dp, vertical = 10.dp)
                     ) {
-                        DexMetricColumn(
-                            label = "Today",
-                            value = Formatters.formatDuration(state.todayFocusMillis),
-                            modifier = Modifier.weight(1f)
-                        )
-                        DexMetricColumn(
-                            label = "Completed",
-                            value = "${state.completedCount}",
-                            supportingText = "${state.totalFocusMinutes}m total",
-                            modifier = Modifier.weight(1f)
-                        )
-                        DexMetricColumn(
-                            label = "Completion",
-                            value = state.completionRatePercent?.let { "$it%" } ?: "—",
-                            supportingText = if (state.completionRatePercent == null) "No history" else "Rate",
-                            modifier = Modifier.weight(1f)
-                        )
+                        Text(dexLine, style = bt(13f, FontWeight.SemiBold))
                     }
+                    Spacer(modifier = Modifier.weight(1f))
+                    DexMascot(pose = dexPose, size = 74.dp)
+                }
+                BentoTile(
+                    color = Bento.Peach,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    Text("Today", style = bt(13f, FontWeight.Bold))
+                    Text(
+                        text = bentoDuration(state.todayFocusMillis / 60_000L, 36f),
+                        modifier = Modifier.padding(top = 22.dp)
+                    )
+                    Text(
+                        text = "${state.completedCount} sessions" +
+                            (state.completionRatePercent?.let { ", $it% rate" } ?: ""),
+                        style = bt(12f, FontWeight.SemiBold),
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
                 }
             }
         }
 
-        item {
-            DexEnterItem(index = 1) {
-                DexSectionHeader(
-                    title = "Profiles",
-                    actionLabel = "New profile",
-                    onActionClick = { showCreateProfileSheet = true }
-                )
-            }
-        }
-
-        if (state.activeSession != null) {
+        if (selected != null && !selected.isBuiltIn && active == null) {
             item {
-                Text(
-                    text = "End the active session to start a different profile.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                BentoPill(
+                    text = "Delete \"${selected.name}\" profile",
+                    outlined = true,
+                    small = true,
+                    onClick = {
+                        viewModel.deleteCustomProfile(selected.id)
+                        selectedId = null
+                    }
                 )
             }
         }
 
         item {
-            DexEnterItem(index = 2) {
-                DexGroupedSurface {
-                    state.profiles.forEachIndexed { index, profile ->
-                        FocusProfileRow(
-                            profile = profile,
-                            hasActiveSession = state.activeSession != null,
-                            onStart = { startWithContextualPermission(profile) },
-                            onDelete = if (!profile.isBuiltIn) {
-                                { viewModel.deleteCustomProfile(profile.id) }
-                            } else null
-                        )
-                        if (index < state.profiles.lastIndex) DexHairlineDivider()
-                    }
-                }
-            }
-        }
-
-        item { DexSectionHeader(title = "Recent sessions") }
-
-        if (state.recentSessions.isEmpty()) {
-            item {
-                DexEmptyState(
-                    icon = Icons.Outlined.Timer,
-                    title = "No sessions yet",
-                    description = "Completed focus sessions are recorded here and award verified XP."
-                )
-            }
-        } else {
-            item {
-                DexGroupedSurface {
-                    val shown = state.recentSessions.take(15)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Color.White)
+                    .padding(16.dp)
+            ) {
+                Text("Recent sessions", style = bt(13f, FontWeight.Bold), modifier = Modifier.padding(bottom = 4.dp))
+                if (state.recentSessions.isEmpty()) {
+                    Text(
+                        "No sessions yet. Completed sessions are recorded here and award verified XP.",
+                        style = bt(13f, FontWeight.SemiBold, color = Bento.Muted),
+                        modifier = Modifier.padding(vertical = 10.dp)
+                    )
+                } else {
+                    val shown = state.recentSessions.take(10)
                     shown.forEachIndexed { index, session ->
+                        if (index > 0) {
+                            Box(Modifier.fillMaxWidth().height(1.5.dp).background(Bento.Gray))
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = DexTheme.spacing.md, vertical = DexTheme.spacing.sm),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(session.profileName, style = MaterialTheme.typography.titleMedium)
+                                Text(session.profileName, style = bt(14f, FontWeight.Bold))
                                 Text(
                                     "${Formatters.formatTimestamp(session.startedAtMillis)} · ${Formatters.formatDuration(session.completedFocusMillis)}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = bt(12f, FontWeight.Medium, color = Bento.Muted)
                                 )
                             }
-                            DexStatusChip(
+                            BentoTag(
                                 text = when (session.status) {
                                     "COMPLETED" -> "+${session.xpAwarded} XP"
                                     "CANCELLED" -> "Cancelled"
@@ -292,14 +386,9 @@ fun FocusScreen(viewModel: FocusViewModel) {
                                     "PAUSED" -> "Paused"
                                     else -> session.status
                                 },
-                                tone = when (session.status) {
-                                    "COMPLETED" -> StatusTone.SUCCESS
-                                    "CANCELLED" -> StatusTone.NEUTRAL
-                                    else -> StatusTone.PRIMARY
-                                }
+                                dark = session.status == "COMPLETED"
                             )
                         }
-                        if (index < shown.lastIndex) DexHairlineDivider()
                     }
                 }
             }
