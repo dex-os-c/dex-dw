@@ -68,8 +68,12 @@ class WakeWordService : Service() {
 
     private fun listenForWake() {
         show("Say \"Hey Dex\"")
-        listen("""["hey dex", "hey decks", "hey deck", "[unk]"]""") { heard ->
-            if (heard.startsWith("hey de")) {
+        listen("""["hey dex", "hey decks", "hey deck", "dex stop", "decks stop", "deck stop", "[unk]"]""") { heard ->
+            if (heard.endsWith("stop")) {
+                Assistant.stop()
+                tts?.stop()
+                false
+            } else if (heard.startsWith("hey de")) {
                 say("Yes boss")
                 after(1200) { listenForCommand() }
                 true
@@ -84,6 +88,7 @@ class WakeWordService : Service() {
             if (heard == null) {
                 listenForWake()
             } else scope.launch {
+                listenForStop()
                 val reply = Assistant(applicationContext).handle(heard)
                 say(reply ?: "Set a Gemini key for that")
                 after((reply.orEmpty().length * 70L).coerceIn(2500L, 15000L)) {
@@ -91,6 +96,15 @@ class WakeWordService : Service() {
                     if (reply?.trimEnd()?.endsWith("?") == true) listenForCommand() else listenForWake()
                 }
             }
+        }
+    }
+
+    /** Keeps the microphone open for "Dex stop" while a task runs. */
+    private fun listenForStop() {
+        show("Working. Say \"Dex stop\"")
+        listen("""["dex stop", "decks stop", "deck stop", "[unk]"]""") { heard ->
+            if (heard.endsWith("stop")) Assistant.stop()
+            false
         }
     }
 

@@ -1,5 +1,6 @@
 package com.dex.dw.assistant
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -8,7 +9,13 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.dex.dw.service.DexMonitorService
 import com.dex.dw.service.DexNotificationListener
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -26,7 +33,24 @@ class Assistant(private val context: Context) {
     private val engine = AssistantEngine(context)
 
     /** Null only when no API key is set and the text is not an offline command. */
-    suspend fun handle(text: String): String? {
+    suspend fun handle(text: String): String? = coroutineScope {
+        val job = async { respond(text) }
+        current = job
+        try {
+            job.await()
+        } catch (e: CancellationException) {
+            ensureActive()
+            "Stopped, boss."
+        }
+    }
+
+    private suspend fun respond(text: String): String? {
+        // Anyone can speak to a locked phone, so only harmless commands run there.
+        if (context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+            val steps = CommandParser.parse(text)
+            val harmless = steps?.all { it is Step.Torch || it is Step.Volume || it is Step.Timer } == true
+            if (!harmless) return "Unlock your phone first, boss."
+        }
         // Notification text stays on the phone: never add it to the history sent to Gemini.
         if (NOTIFICATIONS.matches(text.trim())) return readNotifications()
         val reply = work(text) ?: return null
@@ -69,6 +93,7 @@ class Assistant(private val context: Context) {
             if (repeats >= 3) return "I am stuck on: $command. Check the screen."
             val wantsSend = Regex("\\b(send|text|message|reply)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text)
             if (RISKY.containsMatchIn(command) || (!wantsSend && SEND.containsMatchIn(command))) return "That step needs you, boss: $command"
+            currentCoroutineContext().ensureActive()
             val result = engine.run(command) ?: "not understood or app not found"
             history.append("$command -> $result\n")
             if (result == "Done, boss.") {
@@ -130,16 +155,23 @@ class Assistant(private val context: Context) {
     private fun part(text: String) =
         JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))
 
-    private companion object {
-        val NOTIFICATIONS = Regex(
+    companion object {
+        private var current: Job? = null
+
+        /** Cancels the task in progress, wherever it was started. */
+        fun stop() {
+            current?.cancel()
+        }
+
+        private val NOTIFICATIONS = Regex(
             "(?:read|check|tell me)(?: out)?(?: my| the)? notifications?[.?!]?", RegexOption.IGNORE_CASE
         )
-        const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
-        val recent = ArrayDeque<String>()
-        const val MAX_STEPS = 20
-        val SEND = Regex("^(tap|click|press) .*\\bsend\\b", RegexOption.IGNORE_CASE)
-        val RISKY = Regex("^(tap|click|press) .*\\b(pay|buy|order|purchase|delete|remove|uninstall|reset|transfer|confirm)\\b", RegexOption.IGNORE_CASE)
-        const val PROMPT = """You are Mr. Dex, controlling an Android phone one step at a time.
+        private const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
+        private val recent = ArrayDeque<String>()
+        private const val MAX_STEPS = 20
+        private val SEND = Regex("^(tap|click|press) .*\\bsend\\b", RegexOption.IGNORE_CASE)
+        private val RISKY = Regex("^(tap|click|press) .*\\b(pay|buy|order|purchase|delete|remove|uninstall|reset|transfer|confirm)\\b", RegexOption.IGNORE_CASE)
+        private const val PROMPT = """You are Mr. Dex, controlling an Android phone one step at a time.
 Reply with JSON {"command":"","say":"","done":false}. Set done true only when the screen or history shows success. Give ONE next command, judged from the current screen:
 toggle <label> on|off (for any switch); open <app>; <hotspot|wifi|bluetooth|display|sound|battery|location> settings; open settings;
 call <contact or number>; text <contact> saying <message>; search <query>; youtube <query>;
