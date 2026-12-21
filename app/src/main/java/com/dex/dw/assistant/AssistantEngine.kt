@@ -1,17 +1,14 @@
 package com.dex.dw.assistant
 
 import android.Manifest
-import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.AlarmClock
-import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.Settings
 import com.dex.dw.service.DexMonitorService
@@ -85,25 +82,6 @@ class AssistantEngine(private val context: Context) {
 
     private fun granted(permission: String) =
         context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
-
-    /** Turns a contact name into a number; refuses to guess between different people. */
-    private fun withNumber(who: String, action: (String) -> String?): String? {
-        if (who.all { it.isDigit() || it == '+' }) return action(who)
-        if (!granted(Manifest.permission.READ_CONTACTS)) return "allow Contacts access for Dex DW first."
-        val found = mutableListOf<Pair<String, String>>()
-        context.contentResolver.query(
-            Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(who)),
-            arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER), null, null, null
-        )?.use { while (it.moveToNext()) found += it.getString(0) to it.getString(1) }
-        val exact = found.filter { it.first.equals(who, ignoreCase = true) }
-        val matches = exact.ifEmpty { found }
-        val names = matches.map { it.first }.distinct()
-        return when (names.size) {
-            0 -> "no contact called $who."
-            1 -> action(matches.first().second)
-            else -> "which one: ${names.take(4).joinToString()}?"
-        }
-    }
 
     private fun start(intent: Intent): String? = runCatching {
         val from = DexMonitorService.instance ?: context
