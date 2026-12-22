@@ -3,9 +3,12 @@ package com.dex.dw.service
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.os.BatteryManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -23,8 +26,6 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
-import org.vosk.android.RecognitionListener
-import org.vosk.android.SpeechService
 import org.vosk.android.StorageService
 
 /** Offline "Hey Dex": listens for the wake phrase, then for one command. The wake phrase is matched offline; the command uses Android speech recognition. */
@@ -33,7 +34,22 @@ class WakeWordService : Service() {
     private val scope = MainScope()
     private val handler = Handler(Looper.getMainLooper())
     private var model: Model? = null
-    private var speech: SpeechService? = null
+    private var speech: WakeMic? = null
+    private var lowBattery = false
+    private var waiting = false
+
+    private val battery = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+            val percent = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, scale) * 100 / scale
+            val charging = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            // Resume a little higher than the pause point so it does not flicker.
+            val low = !charging && percent < if (lowBattery) 22 else 20
+            if (low == lowBattery) return
+            lowBattery = low
+            if (waiting) listenForWake()
+        }
+    }
     private var recognizer: Recognizer? = null
     private var tts: TextToSpeech? = null
     private var session = 0
@@ -59,6 +75,10 @@ class WakeWordService : Service() {
         if (model == null && !loading) {
             loading = true
             tts = TextToSpeech(this) {}
+            ContextCompat.registerReceiver(
+                this, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
             StorageService.unpack(this, "model-en-us", "model", { loaded: Model ->
                 model = loaded
                 listenForWake()
@@ -68,6 +88,12 @@ class WakeWordService : Service() {
     }
 
     private fun listenForWake() {
+        waiting = true
+        if (lowBattery) {
+            stopListening()
+            show("Paused: battery below 20%")
+            return
+        }
         show("Say \"Hey Dex\"")
         listen("""["hey dex", "hey decks", "hey deck", "dex stop", "decks stop", "deck stop", "[unk]"]""") { heard ->
             if (heard.endsWith("stop")) {
@@ -83,6 +109,7 @@ class WakeWordService : Service() {
     }
 
     private fun listenForCommand() {
+        waiting = false
         stopListening()
         show("Listening for a command")
         VoiceInput.listen(this) { heard ->
@@ -114,32 +141,22 @@ class WakeWordService : Service() {
         stopListening()
         val loaded = model ?: return
         val mine = session
-        val listener = object : RecognitionListener {
-            override fun onPartialResult(hypothesis: String?) = Unit
-            override fun onResult(hypothesis: String?) {
-                if (mine != session || hypothesis == null) return
-                val text = JSONObject(hypothesis).optString("text")
-                if (onHeard(text) && mine == session) stopListening()
-            }
-            override fun onFinalResult(hypothesis: String?) = Unit
-            override fun onError(exception: Exception?) {
-                if (mine == session) stopSelf()
-            }
-            override fun onTimeout() = Unit
-        }
         runCatching {
             val rec = Recognizer(loaded, 16000f, grammar)
             recognizer = rec
-            speech = SpeechService(rec, 16000f).also {
-                it.startListening(listener)
-            }
+            speech = WakeMic(rec, { hypothesis ->
+                handler.post {
+                    if (mine != session) return@post
+                    val text = JSONObject(hypothesis).optString("text")
+                    if (onHeard(text) && mine == session) stopListening()
+                }
+            }, { handler.post { if (mine == session) stopSelf() } })
         }.onFailure { stopSelf() }
     }
 
     private fun stopListening() {
         session++
         speech?.stop()
-        speech?.shutdown()
         speech = null
         recognizer?.close()
         recognizer = null
@@ -189,6 +206,7 @@ class WakeWordService : Service() {
     }
 
     override fun onDestroy() {
+        if (loading) unregisterReceiver(battery)
         handler.removeCallbacksAndMessages(null)
         scope.cancel()
         VoiceInput.close()
