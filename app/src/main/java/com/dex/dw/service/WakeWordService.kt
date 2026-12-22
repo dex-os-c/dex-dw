@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.IBinder
@@ -53,6 +55,7 @@ class WakeWordService : Service() {
     private var recognizer: Recognizer? = null
     private var tts: TextToSpeech? = null
     private var session = 0
+    private val beep by lazy { ToneGenerator(AudioManager.STREAM_MUSIC, 80) }
     private var loading = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -102,7 +105,9 @@ class WakeWordService : Service() {
                 false
             } else if (heard.startsWith("hey de")) {
                 stopListening()
-                say("Yes boss") { listenForCommand() }
+                // A short beep is much quicker than speaking before listening.
+                beep.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
+                handler.postDelayed({ listenForCommand() }, 180)
                 true
             } else false
         }
@@ -213,6 +218,7 @@ class WakeWordService : Service() {
         stopListening()
         model?.close()
         tts?.shutdown()
+        beep.release()
         super.onDestroy()
     }
 

@@ -2,6 +2,14 @@ package com.dex.dw.assistant
 
 /** A small model guesses, so its command must be backed by words the user actually said. */
 object OfflineGuard {
+    private val actions = Regex(
+        "\\b(open|launch|torch|flash|light|dark|volume|loud|quiet|sound|hear|nois|wifi|wi-fi|internet|" +
+            "hotspot|bluetooth|timer|remind|minute|wake|search|find|look|watch|play|show|youtube|" +
+            "google|navigate|home|close|exit|leave)", RegexOption.IGNORE_CASE
+    )
+
+    fun mayBeAction(request: String) = actions.containsMatchIn(request)
+
     fun allows(step: Step?, request: String): Boolean {
         val text = request.lowercase()
         fun said(words: String) = Regex("\\b($words)").containsMatchIn(text)

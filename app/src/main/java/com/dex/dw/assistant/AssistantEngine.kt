@@ -22,7 +22,7 @@ class AssistantEngine(private val context: Context) {
     suspend fun run(command: String): String? {
         val steps = CommandParser.parse(command) ?: return null
         for ((i, step) in steps.withIndex()) {
-            if (i > 0) delay(1500) // let the previous screen load
+            if (i > 0) settle()
             val error = execute(step)
             if (error != null) {
                 // An unknown single "open X" may be an in-app request; let the chat handle it.
@@ -57,7 +57,7 @@ class AssistantEngine(private val context: Context) {
             is Step.Switch -> if (service == null) needService else {
                 start(Intent(settingsAction(step.page)).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK))
                     ?: run {
-                        delay(1800)
+                        waitFor { service.switchState(if (step.page == "wifi") "wi-fi" else step.page) != null }
                         val label = if (step.page == "wifi") "wi-fi" else step.page
                         toggle(service, label, step.on)
                     }
@@ -109,6 +109,18 @@ class AssistantEngine(private val context: Context) {
         }
     }
 
+    suspend fun settle() {
+        DexMonitorService.instance?.settle() ?: delay(800)
+    }
+
+    /** Polls every 150 ms for up to 3 seconds. */
+    private suspend fun waitFor(ready: () -> Boolean) {
+        repeat(20) {
+            delay(150)
+            if (ready()) return
+        }
+    }
+
     private fun prefs() = context.getSharedPreferences("dex_assistant", Context.MODE_PRIVATE)
 
     /** Flips the switch beside [label], then checks that it really changed. */
@@ -116,7 +128,7 @@ class AssistantEngine(private val context: Context) {
         val before = service.switchState(label) ?: return "I found no $label switch on this screen."
         if (before == on) return null
         if (!service.clickSwitch(label)) return "Android would not let me press the $label switch."
-        delay(2000)
+        waitFor { service.switchState(label) == on }
         return if (service.switchState(label) == !on) "the $label switch did not change." else null
     }
 
@@ -167,8 +179,12 @@ class AssistantEngine(private val context: Context) {
     private fun findApp(name: String): Intent? {
         val pm = context.packageManager
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = pm.queryIntentActivities(main, 0)
-            .map { it.loadLabel(pm).toString().lowercase().replace(" ", "") to it.activityInfo.packageName }
+        val now = System.currentTimeMillis()
+        if (now - appsAt > 60_000) {
+            apps = pm.queryIntentActivities(main, 0)
+                .map { it.loadLabel(pm).toString().lowercase().replace(" ", "") to it.activityInfo.packageName }
+            appsAt = now
+        }
         val q = name.lowercase().replace(" ", "")
         val hit = apps.firstOrNull { it.first == q }
             ?: apps.filter { q.length >= 3 && it.first.startsWith(q) }.singleOrNull()
@@ -189,5 +205,10 @@ class AssistantEngine(private val context: Context) {
         "notification" -> Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS
         "app" -> Settings.ACTION_APPLICATION_SETTINGS
         else -> Settings.ACTION_SETTINGS
+    }
+
+    private companion object {
+        var apps = emptyList<Pair<String, String>>()
+        var appsAt = 0L
     }
 }

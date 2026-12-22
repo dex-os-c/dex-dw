@@ -18,7 +18,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -100,7 +99,7 @@ class Assistant(private val context: Context) {
         val routines = context.getSharedPreferences("dex_routines", Context.MODE_PRIVATE)
         val goal = text.trim().lowercase()
         routines.getString(goal, null)?.let { saved ->
-            if (saved.split("\n").all { delay(1500); allowed(it) && engine.run(it) == "Done, boss." }) return "Done, boss."
+            if (saved.split("\n").all { engine.settle(); allowed(it) && engine.run(it) == "Done, boss." }) return "Done, boss."
             routines.edit().remove(goal).apply()
         }
         if (!online()) return offline(text) ?: "No internet, and no offline model."
@@ -109,10 +108,11 @@ class Assistant(private val context: Context) {
         val history = StringBuilder()
         var last = ""
         var repeats = 0
+        var struggling = false
         repeat(MAX_STEPS) {
             val screen = DexMonitorService.instance?.describeScreen() ?: "unavailable (accessibility is off)"
             val input = "User facts: ${Notebook(context).facts().joinToString("; ")}\nEarlier talk:\n${recent.joinToString("\n")}\nRequest: $text\nDone so far:\n$history\nScreen:\n$screen"
-            val next = runCatching { withContext(Dispatchers.IO) { ask(key, input) } }
+            val next = runCatching { withContext(Dispatchers.IO) { ask(key, input, struggling) } }
                 .getOrElse {
                     // Fall back only before anything was done, so steps are never repeated.
                     return (if (done.isEmpty()) offline(text) else null) ?: "Gemini failed: ${it.message}"
@@ -134,6 +134,12 @@ class Assistant(private val context: Context) {
             currentCoroutineContext().ensureActive()
             val result = engine.run(command) ?: "not understood or app not found"
             history.append("$command -> $result\n")
+            if ("cancelled" in result) {
+                unfinished = null
+                return "Cancelled, boss."
+            }
+            // Use the stronger, slower model only once something has gone wrong.
+            if (result != "Done, boss." || repeats > 0) struggling = true
             if (result == "Done, boss.") {
                 done += command
                 // A call or message screen is the finish line; do not keep poking at it.
@@ -142,7 +148,7 @@ class Assistant(private val context: Context) {
                     return result
                 }
             }
-            delay(1300)
+            engine.settle()
         }
         return "I stopped after $MAX_STEPS steps. Check the screen."
     }
@@ -164,19 +170,25 @@ class Assistant(private val context: Context) {
     /** The local model is small, so only harmless commands are accepted from it. */
     private suspend fun offline(text: String): String? {
         if (!LocalModel.isAvailable(context)) return null
+        // Skip the command pass for plain conversation: one generation instead of two.
+        if (!OfflineGuard.mayBeAction(text)) {
+            return LocalModel.chat(context, text, recent.takeLast(3)) ?: "The offline model failed to run."
+        }
         val command = LocalModel.command(context, text) ?: return "The offline model failed to run."
         val step = CommandParser.parse(command)?.singleOrNull()
         return if (OfflineGuard.allows(step, text)) engine.run(command)
         else LocalModel.chat(context, text, recent.takeLast(3)) ?: "The offline model failed to run."
     }
 
-    private fun ask(key: String, text: String): JSONObject =
-        runCatching { ask(key, text, "gemini-3.5-flash") }
-            .getOrElse {
-                // No second try after "stop", or when the key itself was refused.
-                if (stopped || it.message in listOf("error 401", "error 403")) throw it
-                ask(key, text, "gemini-3.5-flash-lite")
-            }
+    private fun ask(key: String, text: String, strong: Boolean): JSONObject {
+        val models = listOf("gemini-3.5-flash-lite", "gemini-3.5-flash")
+        val (first, second) = if (strong) models.reversed() else models
+        return runCatching { ask(key, text, first) }.getOrElse {
+            // No second try after "stop", or when the key itself was refused.
+            if (stopped || it.message in listOf("error 401", "error 403")) throw it
+            ask(key, text, second)
+        }
+    }
 
     private fun ask(key: String, text: String, model: String): JSONObject {
         val body = JSONObject()

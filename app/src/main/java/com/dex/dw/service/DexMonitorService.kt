@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.dex.dw.assistant.Safety
 import kotlin.coroutines.resume
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import android.view.accessibility.AccessibilityNodeInfo
@@ -188,6 +189,18 @@ class DexMonitorService : AccessibilityService() {
             answer.invokeOnCancellation { card.post { close() } }
         }
     } == true
+
+    /** Returns as soon as the screen stops changing, instead of waiting a fixed time. */
+    suspend fun settle() {
+        delay(500)
+        var previous = describeScreen()
+        repeat(10) {
+            delay(150)
+            val current = describeScreen()
+            if (current == previous) return
+            previous = current
+        }
+    }
 
     fun tap(label: String): Boolean {
         fun labels(n: AccessibilityNodeInfo) = listOfNotNull(n.text?.toString(), n.contentDescription?.toString())

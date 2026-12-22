@@ -130,9 +130,9 @@ private class DexChat {
         messages.add(m)
         for (i in 1..t.length) {
             m.text = t.take(i)
-            delay(20)
+            delay(5)
         }
-        delay(500)
+        delay(120)
         busy = false
         if (mood == DexMood.SPEAK) mood = DexMood.IDLE
     }
@@ -221,7 +221,6 @@ fun MrDexSheet(
         val t = raw.lowercase()
         chat.busy = true
         chat.mood = DexMood.LISTEN
-        delay(700)
         Regex("(?:turn )?(?:wake word|hey dex) (on|off)").matchEntire(t.trim())?.let {
             when {
                 it.groupValues[1] == "off" -> {
