@@ -212,26 +212,48 @@ class DexMonitorService : AccessibilityService() {
         return node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true || gesture(target)
     }
 
-    /** Visible labels of the current window, without password fields. */
+    private var numbered = emptyList<AccessibilityNodeInfo>()
+
+    private fun labelOf(n: AccessibilityNodeInfo) = (n.text ?: n.contentDescription)?.toString()?.take(60)
+
+    /** The visible label behind "#n", so safety rules can judge what would be pressed. */
+    fun labelAt(index: Int): String? = numbered.getOrNull(index)?.let { labelOf(it) ?: "" }
+
+    fun tapAt(index: Int): Boolean {
+        val target = numbered.getOrNull(index)?.takeIf { it.refresh() } ?: return false
+        var node: AccessibilityNodeInfo? = target
+        while (node != null && !node.isClickable) node = node.parent
+        return node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true || gesture(target)
+    }
+
+    /** Numbered items of the current window, without password fields. */
     fun describeScreen(): String {
-        val lines = mutableListOf<String>()
-        fun walk(n: AccessibilityNodeInfo?) {
-            if (n == null || lines.size >= 120) return
-            val label = (n.text ?: n.contentDescription)?.toString()?.take(60)
-            if (n.isVisibleToUser && !n.isPassword) {
-                if (n.isCheckable) lines += (label ?: "switch") + if (n.isChecked) " [on]" else " [off]"
-                else if (n.isEditable) lines += (label ?: n.hintText?.toString() ?: "text") + " [field]"
-                else if (!label.isNullOrBlank()) lines += if (n.isClickable) "$label [button]" else label
-            }
-            for (i in 0 until n.childCount) walk(n.getChild(i))
-        }
         val root = rootInActiveWindow
+        numbered = emptyList()
         // Do not let the planner read or press Mr. Dex's own chat.
         if (root?.packageName == packageName) return "Dex's own chat. Open the app you need."
         if (Safety.isPrivate(root?.packageName?.toString().orEmpty())) {
             return "Private screen, hidden. Open another app or go back."
         }
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        val lines = mutableListOf<String>()
+        fun walk(n: AccessibilityNodeInfo?) {
+            if (n == null || nodes.size >= 100) return
+            val label = labelOf(n)
+            val tag = when {
+                n.isCheckable -> if (n.isChecked) " [switch on]" else " [switch off]"
+                n.isEditable -> " [field]"
+                n.isClickable -> " [button]"
+                else -> ""
+            }
+            if (n.isVisibleToUser && !n.isPassword && (tag.isNotEmpty() || !label.isNullOrBlank())) {
+                lines += "#${nodes.size} ${label ?: n.hintText ?: ""}$tag"
+                nodes += n
+            }
+            for (i in 0 until n.childCount) walk(n.getChild(i))
+        }
         walk(root)
+        numbered = nodes
         return "app ${root?.packageName}\n" + lines.joinToString("\n")
     }
 

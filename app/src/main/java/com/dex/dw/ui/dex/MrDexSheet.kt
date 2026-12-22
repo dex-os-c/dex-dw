@@ -310,8 +310,10 @@ fun MrDexSheet(
         }
         if (t.isEmpty() || chat.busy) return
         if (t.startsWith("set key ", ignoreCase = true)) {
-            GeminiKey.save(context, t.substring(8).trim())
-            scope.launch { chat.say("Gemini key saved on this phone.") }
+            val secret = t.substring(8).trim()
+            val groq = secret.startsWith("gsk_")
+            if (groq) GeminiKey.save(context, secret, "dex_groq") else GeminiKey.save(context, secret)
+            scope.launch { chat.say("${if (groq) "Groq" else "Gemini"} key saved on this phone.") }
             return
         }
         if (chat.mood == DexMood.SLEEP) chat.mood = DexMood.IDLE

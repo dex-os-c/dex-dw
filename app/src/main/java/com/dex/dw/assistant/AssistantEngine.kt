@@ -96,7 +96,10 @@ class AssistantEngine(private val context: Context) {
                     .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
             )
             is Step.Tap -> if (service == null) needService
-                else if (service.tap(step.label)) null else "nothing called ${step.label} to tap."
+                else if (step.label.startsWith("#")) {
+                    if (step.label.drop(1).toIntOrNull()?.let(service::tapAt) == true) null
+                    else "item ${step.label} is gone."
+                } else if (service.tap(step.label)) null else "nothing called ${step.label} to tap."
             is Step.Type -> if (service == null) needService
                 else if (service.type(step.text)) null else "no focused text box."
             is Step.Scroll -> if (service == null) needService
