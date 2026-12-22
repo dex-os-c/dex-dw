@@ -3,6 +3,8 @@ package com.dex.dw.assistant
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -49,10 +51,15 @@ class Assistant(private val context: Context) {
         // Anyone can speak to a locked phone, so only harmless commands run there.
         if (context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
             val steps = CommandParser.parse(text)
-            val harmless = steps?.all { it is Step.Torch || it is Step.Volume || it is Step.Timer } == true
+            val harmless = steps?.all { it is Step.Torch || it is Step.Volume || (it is Step.Timer && it.label.isEmpty()) } == true
             if (!harmless) return "Unlock your phone first, boss."
         }
         memoryCommand(text.trim().lowercase())?.let { return it }
+        Notebook(context).handle(text)?.let { return it }
+        if (text.trim().lowercase() in listOf("resume", "continue")) {
+            val task = unfinished ?: return "There is nothing to resume."
+            return work(task)
+        }
         // Notification text stays on the phone: never add it to the history sent to Gemini.
         if (NOTIFICATIONS.matches(text.trim())) return readNotifications()
         val reply = work(text) ?: return null
@@ -65,12 +72,14 @@ class Assistant(private val context: Context) {
     private fun memoryCommand(text: String): String? {
         val routines = context.getSharedPreferences("dex_routines", Context.MODE_PRIVATE)
         if (text == "show memory") {
-            return if (routines.all.isEmpty()) "I have saved no routines."
-            else "Saved routines:\n" + routines.all.entries.joinToString("\n") { "${it.key}: ${it.value}" }
+            val saved = Notebook(context).facts() + routines.all.entries.map { "${it.key}: ${it.value}" }
+            return saved.joinToString("\n").ifEmpty { "I have nothing saved." }
         }
         if (text == "forget everything") {
             routines.edit().clear().apply()
             recent.clear()
+            Notebook(context).clearFacts()
+            unfinished = null
             return "Forgotten, boss."
         }
         if (!text.startsWith("forget ")) return null
@@ -94,13 +103,15 @@ class Assistant(private val context: Context) {
             if (saved.split("\n").all { delay(1500); allowed(it) && engine.run(it) == "Done, boss." }) return "Done, boss."
             routines.edit().remove(goal).apply()
         }
+        if (!online()) return offline(text) ?: "No internet, and no offline model."
+        unfinished = text // cleared only when the task ends properly
         val done = mutableListOf<String>()
         val history = StringBuilder()
         var last = ""
         var repeats = 0
         repeat(MAX_STEPS) {
             val screen = DexMonitorService.instance?.describeScreen() ?: "unavailable (accessibility is off)"
-            val input = "Earlier talk:\n${recent.joinToString("\n")}\nRequest: $text\nDone so far:\n$history\nScreen:\n$screen"
+            val input = "User facts: ${Notebook(context).facts().joinToString("; ")}\nEarlier talk:\n${recent.joinToString("\n")}\nRequest: $text\nDone so far:\n$history\nScreen:\n$screen"
             val next = runCatching { withContext(Dispatchers.IO) { ask(key, input) } }
                 .getOrElse {
                     // Fall back only before anything was done, so steps are never repeated.
@@ -108,6 +119,7 @@ class Assistant(private val context: Context) {
                 }
             val command = next.optString("command")
             if (command.isBlank()) {
+                unfinished = null
                 // Remember only finished tasks, and never ones that carry typed or message text.
                 if (next.optBoolean("done") && done.isNotEmpty() &&
                     done.none { it.startsWith("type ") || it.startsWith("text ") }
@@ -125,11 +137,20 @@ class Assistant(private val context: Context) {
             if (result == "Done, boss.") {
                 done += command
                 // A call or message screen is the finish line; do not keep poking at it.
-                if (Regex("^(call|dial|text|message) ").containsMatchIn(command)) return result
+                if (Regex("^(call|dial|text|message) ").containsMatchIn(command)) {
+                    unfinished = null
+                    return result
+                }
             }
             delay(1300)
         }
         return "I stopped after $MAX_STEPS steps. Check the screen."
+    }
+
+    private fun online(): Boolean {
+        val network = context.getSystemService(ConnectivityManager::class.java)
+        return network.getNetworkCapabilities(network.activeNetwork)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
     }
 
     private fun readNotifications(): String {
@@ -146,7 +167,7 @@ class Assistant(private val context: Context) {
         val command = LocalModel.command(context, text) ?: return "The offline model failed to run."
         val step = CommandParser.parse(command)?.singleOrNull()
         return if (OfflineGuard.allows(step, text)) engine.run(command)
-        else LocalModel.chat(context, text) ?: "The offline model failed to run."
+        else LocalModel.chat(context, text, recent.takeLast(3)) ?: "The offline model failed to run."
     }
 
     private fun ask(key: String, text: String): JSONObject =
@@ -189,6 +210,7 @@ class Assistant(private val context: Context) {
 
     companion object {
         private var current: Job? = null
+        private var unfinished: String? = null
 
         /** Cancels the task in progress, wherever it was started. */
         fun stop() {

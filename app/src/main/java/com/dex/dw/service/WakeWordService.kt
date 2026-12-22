@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -74,8 +75,8 @@ class WakeWordService : Service() {
                 tts?.stop()
                 false
             } else if (heard.startsWith("hey de")) {
-                say("Yes boss")
-                after(1200) { listenForCommand() }
+                stopListening()
+                say("Yes boss") { listenForCommand() }
                 true
             } else false
         }
@@ -90,8 +91,8 @@ class WakeWordService : Service() {
             } else scope.launch {
                 listenForStop()
                 val reply = Assistant(applicationContext).handle(heard)
-                say(reply ?: "Set a Gemini key for that")
-                after((reply.orEmpty().length * 70L).coerceIn(2500L, 15000L)) {
+                stopListening()
+                say(reply ?: "Set a Gemini key for that") {
                     // Keep the conversation open when Dex asked something.
                     if (reply?.trimEnd()?.endsWith("?") == true) listenForCommand() else listenForWake()
                 }
@@ -149,8 +150,23 @@ class WakeWordService : Service() {
         handler.postDelayed(block, ms)
     }
 
-    private fun say(text: String) {
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "dex")
+    /** The microphone opens again only after Dex has finished speaking, so it cannot hear itself. */
+    private fun say(text: String, then: () -> Unit) {
+        var finished = false
+        fun finish() {
+            if (finished) return
+            finished = true
+            then()
+        }
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) = Unit
+            override fun onDone(utteranceId: String?) { handler.postDelayed(::finish, 300) }
+            @Deprecated("Required by the platform class")
+            override fun onError(utteranceId: String?) { handler.post(::finish) }
+        })
+        if (tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "dex") != TextToSpeech.SUCCESS) finish()
+        // Safety net for speech engines that never report back.
+        else handler.postDelayed(::finish, 3000L + text.length * 100L)
     }
 
     private fun notification(text: String): Notification {

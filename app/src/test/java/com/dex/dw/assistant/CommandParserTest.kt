@@ -28,5 +28,15 @@ class CommandParserTest {
         CommandParser.parse("type cats\\n")
     )
 
+    @Test fun parsesAlarm() = assertEquals(
+        listOf(Step.Alarm(19, 30)),
+        CommandParser.parse("set alarm for 7:30 pm")
+    )
+
+    @Test fun parsesReminder() = assertEquals(
+        listOf(Step.Timer(10, "drink water")),
+        CommandParser.parse("remind me to drink water in 10 minutes")
+    )
+
     @Test fun leavesChatAlone() = assertNull(CommandParser.parse("how is my day going?"))
 }

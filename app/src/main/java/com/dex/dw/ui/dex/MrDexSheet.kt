@@ -263,12 +263,12 @@ fun MrDexSheet(
         }
         val left = (ctx.goalMinutes - ctx.spentMinutes).coerceAtLeast(0L)
         when {
-            Regex("focus|pomodoro|concentrate|timer").containsMatchIn(t) -> {
+            Regex("focus|pomodoro|concentrate").containsMatchIn(t) -> {
                 chat.say("Opening Focus. Pick a profile and hit start, I will hold the line.")
                 onClose()
                 onOpenFocus()
             }
-            Regex("block|lock|limit|stop|unlock|allow").containsMatchIn(t) -> {
+            Regex("\\b(block|lock|limit|unlock|allow)").containsMatchIn(t) -> {
                 chat.say("App Guard is where that happens. Flip the switch on the app and I will lock it after its limit.")
                 onClose()
                 onOpenApps()

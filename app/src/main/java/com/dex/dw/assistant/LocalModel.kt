@@ -4,7 +4,11 @@ import android.content.Context
 import android.net.Uri
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -36,9 +40,26 @@ object LocalModel {
         return "Offline model answered in ${(System.currentTimeMillis() - start) / 1000} s: $reply"
     }
 
-    suspend fun chat(context: Context, question: String): String? =
-        generate(context, PERSONA + question + "\nMr. Dex:")
+    suspend fun chat(context: Context, question: String, history: List<String> = emptyList()): String? =
+        generate(context, PERSONA.removeSuffix("User: ") + history.joinToString("") {
+            it.take(200).replaceFirst("user:", "User:").replace(" | dex:", "\nMr. Dex:") + "\n"
+        } + "User: " + question + "\nMr. Dex:")
             ?.substringBefore("User:")?.trim()?.ifBlank { null }
+
+    private val scope = CoroutineScope(Dispatchers.Default)
+    private var release: Job? = null
+
+    /** Frees the model's RAM after two idle minutes. */
+    private fun releaseLater() {
+        release?.cancel()
+        release = scope.launch {
+            delay(120_000)
+            lock.withLock {
+                engine?.close()
+                engine = null
+            }
+        }
+    }
 
     private suspend fun generate(context: Context, prompt: String): String? = withContext(Dispatchers.Default) {
         if (!isAvailable(context)) return@withContext null
@@ -46,7 +67,7 @@ object LocalModel {
             runCatching {
                 unpack(context)
                 load(context).generateResponse(prompt)
-            }.getOrNull()
+            }.getOrNull().also { releaseLater() }
         }
     }
 

@@ -87,6 +87,13 @@ class AssistantEngine(private val context: Context) {
                 Intent(AlarmClock.ACTION_SET_TIMER)
                     .putExtra(AlarmClock.EXTRA_LENGTH, step.minutes * 60)
                     .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                    .putExtra(AlarmClock.EXTRA_MESSAGE, step.label)
+            )
+            is Step.Alarm -> start(
+                Intent(AlarmClock.ACTION_SET_ALARM)
+                    .putExtra(AlarmClock.EXTRA_HOUR, step.hour)
+                    .putExtra(AlarmClock.EXTRA_MINUTES, step.minute)
+                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
             )
             is Step.Tap -> if (service == null) needService
                 else if (service.tap(step.label)) null else "nothing called ${step.label} to tap."

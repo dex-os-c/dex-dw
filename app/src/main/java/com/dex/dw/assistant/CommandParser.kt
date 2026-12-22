@@ -15,7 +15,8 @@ sealed interface Step {
     data class Web(val url: String) : Step
     data class Torch(val on: Boolean) : Step
     data class Volume(val up: Boolean) : Step
-    data class Timer(val minutes: Int) : Step
+    data class Timer(val minutes: Int, val label: String = "") : Step
+    data class Alarm(val hour: Int, val minute: Int) : Step
 }
 
 /** Offline rule-based planner. "then" chains steps; returns null unless every part is understood. */
@@ -62,6 +63,15 @@ object CommandParser {
         match(s, "toggle (.+) (on|off)")?.let { return Step.Toggle(it[1], it[2].lowercase() == "on") }
         match(s, "use sim (1|2|one|two)")
             ?.let { return Step.Sim(if (it[1] == "1" || it[1].lowercase() == "one") 0 else 1) }
+        match(s, "remind me to (.+) in (\\d{1,3}) minutes?")?.let { return Step.Timer(it[2].toInt(), it[1]) }
+        match(s, "(?:set (?:an )?alarm (?:for |at )?|wake me (?:up )?at )(\\d{1,2})(?::(\\d{2}))? ?(a\\.?m\\.?|p\\.?m\\.?)?")?.let {
+            var hour = it[1].toInt()
+            val half = it[3].lowercase()
+            if (half.startsWith("p") && hour < 12) hour += 12
+            if (half.startsWith("a") && hour == 12) hour = 0
+            val minute = it[2].toIntOrNull() ?: 0
+            if (hour < 24 && minute < 60) return Step.Alarm(hour, minute)
+        }
         fun enc(q: String) = java.net.URLEncoder.encode(q, "UTF-8")
         match(s, "(?:torch|flashlight) (on|off)")?.let { return Step.Torch(it[1].lowercase() == "on") }
         match(s, "volume (up|down)")?.let { return Step.Volume(it[1].lowercase() == "up") }
