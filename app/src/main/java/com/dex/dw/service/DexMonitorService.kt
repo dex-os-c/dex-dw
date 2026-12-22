@@ -7,6 +7,17 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.dex.dw.assistant.Safety
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityEvent
 import com.dex.dw.DexApplication
@@ -142,6 +153,42 @@ class DexMonitorService : AccessibilityService() {
         return dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
     }
 
+    /** Yes/No card over any app. No answer in 20 seconds means no. */
+    suspend fun confirm(question: String): Boolean = withTimeoutOrNull(20_000) {
+        suspendCancellableCoroutine { answer ->
+            val windows = getSystemService(WindowManager::class.java)
+            val card = LinearLayout(this@DexMonitorService).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(48, 48, 48, 48)
+                setBackgroundColor(Color.parseColor("#121214"))
+                addView(TextView(context).apply {
+                    text = question
+                    textSize = 18f
+                    setTextColor(Color.WHITE)
+                })
+            }
+            fun close() {
+                if (card.isAttachedToWindow) windows.removeView(card)
+            }
+            for ((name, value) in listOf("Yes" to true, "No" to false)) {
+                card.addView(Button(this@DexMonitorService).apply {
+                    text = name
+                    setOnClickListener {
+                        close()
+                        if (answer.isActive) answer.resume(value)
+                    }
+                })
+            }
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
+            ).apply { gravity = Gravity.BOTTOM }
+            windows.addView(card, params)
+            answer.invokeOnCancellation { card.post { close() } }
+        }
+    } == true
+
     fun tap(label: String): Boolean {
         fun labels(n: AccessibilityNodeInfo) = listOfNotNull(n.text?.toString(), n.contentDescription?.toString())
         val root = rootInActiveWindow
@@ -168,6 +215,9 @@ class DexMonitorService : AccessibilityService() {
         val root = rootInActiveWindow
         // Do not let the planner read or press Mr. Dex's own chat.
         if (root?.packageName == packageName) return "Dex's own chat. Open the app you need."
+        if (Safety.isPrivate(root?.packageName?.toString().orEmpty())) {
+            return "Private screen, hidden. Open another app or go back."
+        }
         walk(root)
         return "app ${root?.packageName}\n" + lines.joinToString("\n")
     }

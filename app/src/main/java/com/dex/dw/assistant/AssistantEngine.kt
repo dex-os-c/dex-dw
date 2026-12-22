@@ -45,7 +45,10 @@ class AssistantEngine(private val context: Context) {
             is Step.Dial -> withNumber(step.number) { number ->
                 val direct = granted(Manifest.permission.CALL_PHONE)
                 val uri = Uri.fromParts("tel", number, null)
-                if (direct) call(uri) else start(Intent(Intent.ACTION_DIAL, uri))
+                // A direct call needs a yes; without the card, the dialer is the confirmation.
+                if (direct && service != null) {
+                    if (service.confirm("Call ${step.number}?")) call(uri) else "call cancelled."
+                } else start(Intent(Intent.ACTION_DIAL, uri))
             }
             is Step.Sms -> withNumber(step.number) { number ->
                 start(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)).putExtra("sms_body", step.body))
@@ -132,7 +135,7 @@ class AssistantEngine(private val context: Context) {
     }.exceptionOrNull()?.let { "no app could handle that." }
 
     /** Runs [action] with a phone number, looking the contact up if [who] is a name. */
-    private fun withNumber(who: String, action: (String) -> String?): String? {
+    private suspend fun withNumber(who: String, action: suspend (String) -> String?): String? {
         if (who.all { it.isDigit() || it in "+ -" }) return action(who)
         if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             return "Allow contacts first: open Mr. Dex and type the command there."

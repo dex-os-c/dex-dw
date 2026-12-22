@@ -304,6 +304,11 @@ fun MrDexSheet(
 
     fun ask(text: String) {
         val t = text.trim()
+        if (t.lowercase() in listOf("stop", "dex stop")) {
+            Assistant.stop()
+            voice.stop()
+            return
+        }
         if (t.isEmpty() || chat.busy) return
         if (t.startsWith("set key ", ignoreCase = true)) {
             GeminiKey.save(context, t.substring(8).trim())
