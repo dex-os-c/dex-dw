@@ -126,7 +126,7 @@ val voskModel by tasks.registering {
     outputs.dir(target)
     doLast {
         val out = zip.get().asFile.apply { parentFile.mkdirs() }
-        uri("https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip").toURL()
+        uri("https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip").toURL()
             .openStream().use { input -> out.outputStream().use { input.copyTo(it) } }
         copy {
             from(zipTree(out))
@@ -134,7 +134,7 @@ val voskModel by tasks.registering {
             eachFile { path = path.substringAfter('/') }
             includeEmptyDirs = false
         }
-        File(target, "uuid").writeText("vosk-small-en-us-0.15")
+        File(target, "uuid").writeText("vosk-small-en-in-0.4")
     }
 }
 tasks.named("preBuild") { dependsOn(voskModel) }
