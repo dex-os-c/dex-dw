@@ -50,24 +50,31 @@ for y, l in enumerate(labels):
     for i, tpl in enumerate(T[l]):
         (test if i % 5 == 4 else train).extend((fill(tpl), y) for _ in range(40))
 
-def fit(data, epochs=300):
-    X = np.stack([feats(t) for t, _ in data]); Y = np.eye(len(labels))[[y for _, y in data]]
-    W = np.zeros((DIM, len(labels))); b = np.zeros(len(labels))
-    for _ in range(epochs):
-        z = X @ W + b; p = np.exp(z - z.max(1, keepdims=True)); p /= p.sum(1, keepdims=True)
-        g = (p - Y) / len(X); W -= 8 * (X.T @ g + 1e-5 * W); b -= 8 * g.sum(0)
-    return W, b
-W, b = fit(train)
-acc = np.mean([np.argmax(feats(t) @ W + b) == y for t, y in test])
-print("unseen-template accuracy", round(float(acc), 3))
-train = train + [(noisy(t), y) for t, y in train]
-W, b = fit(train)
-def probs(t):
-    z = feats(t) @ W + b; p = np.exp(z - z.max()); return p / p.sum()
-for th in (0.5, 0.7, 0.85):
-    kept = [(np.argmax(probs(t)), y) for t, y in test if probs(t).max() >= th]
-    print("threshold", th, "answers", round(len(kept) / len(test), 2), "correct", round(float(np.mean([a == y for a, y in kept])), 3))
-W, b = fit(train + test + [(noisy(t), y) for t, y in test])
+# Public data: CLINC150 (CC BY 3.0, github.com/clinc/oos-eval). Intents Dex cannot do become "complex".
+import json, urllib.request
+CLINC = json.load(urllib.request.urlopen("https://raw.githubusercontent.com/clinc/oos-eval/master/data/data_full.json", timeout=60))
+SAME = {"make_call": "call", "text": "message", "timer": "timer", "directions": "navigate"}
+def mapped(text, intent):
+    if intent == "change_volume":
+        if any(w in text for w in ("up", "louder", "increase", "raise")): return "vol_up"
+        return "vol_down" if any(w in text for w in ("down", "lower", "decrease", "quiet", "reduce")) else "complex"
+    return SAME.get(intent, "complex")
+def public(split):
+    return [(t, labels.index(mapped(t, l))) for t, l in CLINC[split]]
+rows = public("train") + public("val") + [(t, labels.index("complex")) for t, _ in CLINC["oos_train"] + CLINC["oos_val"]]
+other = [r for r in rows if r[1] == labels.index("complex")]
+random.shuffle(other)
+extra = [r for r in rows if r[1] != labels.index("complex")] + other[:1000]
+templates = train + test
+data = templates + [(noisy(t), y) for t, y in templates] + extra
+
+X = np.stack([feats(t) for t, _ in data]).astype(np.float32)
+Y = np.eye(len(labels), dtype=np.float32)[[y for _, y in data]]
+W = np.zeros((DIM, len(labels)), np.float32); b = np.zeros(len(labels), np.float32)
+for _ in range(600):
+    z = X @ W + b; p = np.exp(z - z.max(1, keepdims=True)); p /= p.sum(1, keepdims=True)
+    g = (p - Y) / len(X); W -= 8 * (X.T @ g + 1e-5 * W); b -= 8 * g.sum(0)
+
 with open("app/src/main/assets/intent.bin", "wb") as f:
     head = ",".join(labels).encode()
     f.write(struct.pack(">ii", DIM, len(head)) + head)
