@@ -13,4 +13,3 @@
 *.keystore
 *.jks
 app/src/main/assets/model-en-us/
-app/src/main/assets/llm/

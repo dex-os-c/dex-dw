@@ -143,7 +143,7 @@ fun DexAppScaffold(factory: DexViewModelFactory) {
     val homeState by homeVm.uiState.collectAsStateWithLifecycle()
     val focusState by focusVm.uiState.collectAsStateWithLifecycle()
 
-    var dexOpen by rememberSaveable { mutableStateOf(false) }
+    var dexOpen by rememberSaveable { mutableStateOf(true) } // Dex greets you on launch
 
     // Toast
     var toastText by remember { mutableStateOf("") }
@@ -178,7 +178,7 @@ fun DexAppScaffold(factory: DexViewModelFactory) {
     SideEffect {
         val window = (view.context as? Activity)?.window
         if (window != null) {
-            val lightBars = if (isSettings) shellColor.luminanceIsHigh() else !darkShell
+            val lightBars = if (dexOpen) false else if (isSettings) shellColor.luminanceIsHigh() else !darkShell
             WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = lightBars
         }
     }

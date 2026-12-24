@@ -19,7 +19,3 @@
 -keep class com.sun.jna.** { *; }
 -keep class org.vosk.** { *; }
 -dontwarn java.awt.**
-
-# MediaPipe LLM (JNI)
--keep class com.google.mediapipe.** { *; }
--dontwarn com.google.mediapipe.**

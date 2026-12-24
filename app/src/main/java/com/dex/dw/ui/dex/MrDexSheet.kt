@@ -1,5 +1,9 @@
 package com.dex.dw.ui.dex
 
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.DisposableEffect
 import android.speech.tts.TextToSpeech
 import android.Manifest
@@ -85,7 +89,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dex.dw.assistant.Assistant
 import com.dex.dw.assistant.GeminiKey
-import com.dex.dw.assistant.LocalModel
 import com.dex.dw.assistant.VoiceInput
 import com.dex.dw.core.designsystem.Bento
 import com.dex.dw.service.DexMonitorService
@@ -210,13 +213,6 @@ fun MrDexSheet(
     val voice = remember { TextToSpeech(context.applicationContext) {} }
     DisposableEffect(Unit) { onDispose { voice.shutdown() } }
 
-    val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            chat.say("Loading the model. This takes a while.")
-            chat.say(LocalModel.install(context.applicationContext, uri))
-        }
-    }
-
     suspend fun reply(raw: String) {
         val t = raw.lowercase()
         chat.busy = true
@@ -234,16 +230,6 @@ fun MrDexSheet(
                     micPermission.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }
-            return
-        }
-        if (t.trim().lowercase() in listOf("load model", "set model")) {
-            chat.say("Pick your .task model file.")
-            modelPicker.launch(arrayOf("*/*"))
-            return
-        }
-        if (t.trim().lowercase() == "test model") {
-            chat.say("Testing the offline model.")
-            chat.say(LocalModel.test(context.applicationContext))
             return
         }
         val needed = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)
@@ -380,7 +366,7 @@ fun MrDexSheet(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Bento.DexSheet)
+                .background(Cyber.Bg)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
@@ -426,10 +412,10 @@ private fun SheetHeader(mood: DexMood, onClose: () -> Unit) {
             bordered = false
         )
         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Mr. Dex", style = bt(17f, FontWeight.ExtraBold))
+            Text("Mr. Dex", style = bt(17f, FontWeight.ExtraBold, color = Cyber.Text))
             Text(
                 text = if (mood == DexMood.SLEEP) "Napping" else "Online",
-                style = bt(11f, FontWeight.Bold, color = Color(0xFF5B4A8A))
+                style = bt(11f, FontWeight.Bold, color = Cyber.Neon)
             )
         }
         Spacer(Modifier.width(44.dp))
@@ -472,7 +458,8 @@ private fun Stage(mood: DexMood, onClick: () -> Unit) {
             ),
         contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.size(196.dp).clip(CircleShape).background(disc))
+        HudRings(disc)
+        Box(Modifier.size(196.dp).clip(CircleShape).background(disc.copy(alpha = 0.16f)).border(2.dp, disc, CircleShape))
         val rippling = mood == DexMood.LISTEN || mood == DexMood.SPEAK
         if (rippling) {
             val period = if (mood == DexMood.LISTEN) 2200 else 3200
@@ -529,7 +516,7 @@ private fun Ripple(periodMs: Int, offsetMs: Int) {
                 scaleY = s
                 alpha = if (p == 0f) 0f else 0.5f * (1f - p)
             }
-            .border(2.dp, Bento.Ink, CircleShape)
+            .border(2.dp, Cyber.Neon, CircleShape)
     )
 }
 
@@ -542,7 +529,7 @@ private fun StatusPill(mood: DexMood) {
         Row(
             modifier = Modifier
                 .clip(CircleShape)
-                .background(Bento.Ink)
+                .background(Cyber.Panel)
                 .padding(start = 11.dp, end = 15.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -590,7 +577,7 @@ private fun Waveform(mood: DexMood) {
                     .width(4.dp)
                     .height(h.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(Bento.Ink)
+                    .background(Cyber.Neon)
             )
         }
     }
@@ -615,11 +602,12 @@ private fun Gauges(visible: Boolean, ctx: DexContext) {
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(g.color)
+                    .background(Cyber.Panel)
+                    .border(1.dp, g.color, RoundedCornerShape(20.dp))
                     .padding(horizontal = 10.dp, vertical = 9.dp)
             ) {
-                Text(g.label, style = bt(10f, FontWeight.Bold, color = Bento.Ink.copy(alpha = 0.7f)))
-                Text(g.value, style = bt(17f, FontWeight.ExtraBold, -0.4f))
+                Text(g.label, style = bt(10f, FontWeight.Bold, color = g.color))
+                Text(g.value, style = bt(17f, FontWeight.ExtraBold, -0.4f, color = Cyber.Text))
             }
         }
     }
@@ -655,12 +643,12 @@ private fun ChatLog(chat: DexChat, modifier: Modifier = Modifier) {
                                 bottomEnd = if (m.me) 6.dp else 20.dp
                             )
                         )
-                        .background(if (m.me) Bento.Ink else Color.White)
+                        .background(if (m.me) Cyber.Neon else Cyber.Panel)
                         .padding(horizontal = 14.dp, vertical = 11.dp)
                 ) {
                     Text(
                         text = m.text,
-                        style = bt(13.5f, FontWeight.SemiBold, color = if (m.me) Color.White else Bento.Ink, lh = 1.38f)
+                        style = bt(13.5f, FontWeight.SemiBold, color = if (m.me) Cyber.Bg else Cyber.Text, lh = 1.38f)
                     )
                 }
             }
@@ -714,8 +702,8 @@ private fun InputBar(
             value = text,
             onValueChange = { text = it },
             singleLine = true,
-            textStyle = bt(14f, FontWeight.SemiBold),
-            cursorBrush = SolidColor(Bento.Ink),
+            textStyle = bt(14f, FontWeight.SemiBold, color = Cyber.Text),
+            cursorBrush = SolidColor(Cyber.Neon),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { submit() }),
             modifier = Modifier
@@ -726,8 +714,8 @@ private fun InputBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(CircleShape)
-                        .background(Color.White)
-                        .border(2.dp, if (focused) Bento.Ink else Color.Transparent, CircleShape)
+                        .background(Cyber.Panel)
+                        .border(2.dp, if (focused) Cyber.Neon else Color.Transparent, CircleShape)
                         .padding(horizontal = 20.dp, vertical = 15.dp)
                 ) {
                     if (text.isEmpty()) {
@@ -741,14 +729,14 @@ private fun InputBar(
             modifier = Modifier
                 .size(48.dp)
                 .clip(CircleShape)
-                .background(Color.White)
+                .background(Cyber.Panel)
                 .clickable { submit() },
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
                 contentDescription = "Send",
-                tint = Bento.Ink,
+                tint = Cyber.Neon,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -756,16 +744,45 @@ private fun InputBar(
             modifier = Modifier
                 .size(56.dp)
                 .clip(CircleShape)
-                .background(if (micActive) Bento.Mint else Bento.Ink)
+                .background(if (micActive) Bento.Mint else Cyber.Neon)
                 .clickable { onMic() },
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Outlined.Mic,
                 contentDescription = "Tap to talk",
-                tint = if (micActive) Bento.Ink else Color.White,
+                tint = Cyber.Bg,
                 modifier = Modifier.size(22.dp)
             )
         }
+    }
+}
+
+private object Cyber {
+    val Bg = Color(0xFF050A12)
+    val Panel = Color(0xFF0D1828)
+    val Neon = Color(0xFF22E1FF)
+    val Text = Color(0xFFE6F7FF)
+}
+
+/** Counter-rotating arcs around Dex, like a heads-up display. */
+@Composable
+private fun HudRings(color: Color) {
+    val turn by rememberInfiniteTransition(label = "hud").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing)),
+        label = "turn"
+    )
+    Canvas(Modifier.size(250.dp)) {
+        fun ring(inset: Float, start: Float, sweep: Float, width: Float) {
+            val box = Size(size.width - 2 * inset, size.height - 2 * inset)
+            for (i in 0..2) {
+                drawArc(color, start + i * 120f, sweep, false, Offset(inset, inset), box,
+                    style = Stroke(width.dp.toPx()))
+            }
+        }
+        ring(4.dp.toPx(), turn, 70f, 2f)
+        ring(16.dp.toPx(), -turn * 2, 28f, 4f)
     }
 }

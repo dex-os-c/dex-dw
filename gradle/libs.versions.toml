@@ -19,7 +19,6 @@ androidxTestExtJunit = "1.2.1"
 espresso = "3.6.1"
 
 [libraries]
-mediapipe-genai = { group = "com.google.mediapipe", name = "tasks-genai", version = "0.10.27" }
 vosk = { group = "com.alphacephei", name = "vosk-android", version = "0.3.47" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }

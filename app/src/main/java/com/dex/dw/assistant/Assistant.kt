@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.io.File
 import com.dex.dw.service.DexMonitorService
 import com.dex.dw.service.DexNotificationListener
 import kotlinx.coroutines.CancellationException
@@ -33,6 +34,12 @@ import kotlin.concurrent.thread
 /** Offline commands first; anything else goes to Gemini, which answers or plans commands. */
 class Assistant(private val context: Context) {
     private val engine = AssistantEngine(context)
+    private val intents = runCatching { IntentModel(context.assets.open("intent.bin")) }.getOrNull()
+
+    init {
+        // Free the space used by the removed offline language model.
+        listOf("local.task", "local.part").forEach { File(context.filesDir, it).delete() }
+    }
 
     /** Null only when no API key is set and the text is not an offline command. */
     suspend fun handle(text: String): String? = coroutineScope {
@@ -95,15 +102,16 @@ class Assistant(private val context: Context) {
     private suspend fun work(text: String): String? {
         stopped = false
         engine.run(text)?.let { return it }
+        quick(text)?.let { return it }
         val key = GeminiKey.load(context)
-        if (key == null && GeminiKey.load(context, GROQ) == null) return offline(text)
+        if (key == null && GeminiKey.load(context, GROQ) == null) return "Set a Gemini or Groq key for that, boss."
         val routines = context.getSharedPreferences("dex_routines", Context.MODE_PRIVATE)
         val goal = text.trim().lowercase()
         routines.getString(goal, null)?.let { saved ->
             if (saved.split("\n").all { engine.settle(); allowed(it) && engine.run(it) == "Done, boss." }) return "Done, boss."
             routines.edit().remove(goal).apply()
         }
-        if (!online()) return offline(text) ?: "No internet, and no offline model."
+        if (!online()) return "No internet, boss. Phone commands still work."
         unfinished = text // cleared only when the task ends properly
         val done = mutableListOf<String>()
         val history = StringBuilder()
@@ -116,8 +124,7 @@ class Assistant(private val context: Context) {
                 "Recent actions:\n${history.lines().takeLast(9).joinToString("\n")}\nScreen:\n$screen"
             val next = runCatching { withContext(Dispatchers.IO) { think(key, input, failures > 0) } }
                 .getOrElse {
-                    // Fall back only before anything was done, so steps are never repeated.
-                    return (if (done.isEmpty()) offline(text) else null) ?: "The AI failed: ${it.message}"
+                    return "The AI failed: ${it.message}"
                 }
             plan = next.optString("plan", plan)
             val commands = next.optJSONArray("commands") ?: JSONArray()
@@ -214,17 +221,11 @@ class Assistant(private val context: Context) {
         return "Allow notification access for Dex DW, then ask me again."
     }
 
-    /** The local model is small, so only harmless commands are accepted from it. */
-    private suspend fun offline(text: String): String? {
-        if (!LocalModel.isAvailable(context)) return null
-        // Skip the command pass for plain conversation: one generation instead of two.
-        if (!OfflineGuard.mayBeAction(text)) {
-            return LocalModel.chat(context, text, recent.takeLast(3)) ?: "The offline model failed to run."
-        }
-        val command = LocalModel.command(context, text) ?: return "The offline model failed to run."
-        val step = CommandParser.parse(command)?.singleOrNull()
-        return if (OfflineGuard.allows(step, text)) engine.run(command)
-        else LocalModel.chat(context, text, recent.takeLast(3)) ?: "The offline model failed to run."
+    /** The small on-device model handles everyday phone commands without any cloud request. */
+    private suspend fun quick(text: String): String? {
+        val command = intents?.command(text) ?: return null
+        if (command == "read notifications") return readNotifications()
+        return engine.run(command)?.takeIf { it == "Done, boss." }
     }
 
     private fun ask(key: String, text: String, strong: Boolean): JSONObject {

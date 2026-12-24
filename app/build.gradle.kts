@@ -7,7 +7,6 @@ plugins {
 }
 
 android {
-    androidResources { noCompress += "task" }
     namespace = "com.dex.dw"
     compileSdk = 35
 
@@ -73,7 +72,6 @@ ksp {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
-    implementation(libs.mediapipe.genai)
     implementation(libs.vosk) { exclude(group = "net.java.dev.jna") }
     implementation("net.java.dev.jna:jna:5.13.0@aar")
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -139,21 +137,3 @@ val voskModel by tasks.registering {
 }
 tasks.named("preBuild") { dependsOn(voskModel) }
 
-// Bundle the offline chat model (Qwen2.5 0.5B, Apache 2.0, about 520 MB) at build time.
-val chatModel by tasks.registering {
-    val target = file("src/main/assets/llm/model.task")
-    outputs.file(target)
-    doLast {
-        val repo = "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct"
-        val api = repo.replace("huggingface.co/", "huggingface.co/api/models/")
-        val info = groovy.json.JsonSlurper().parseText(uri(api).toURL().readText()) as Map<*, *>
-        val names = (info["siblings"] as List<*>).map { (it as Map<*, *>)["rfilename"].toString() }
-            .filter { it.endsWith(".task") }
-        val name = names.firstOrNull { "q8" in it && "1280" in it } ?: names.first()
-        target.parentFile.mkdirs()
-        uri("$repo/resolve/main/$name").toURL().openStream().use { input ->
-            target.outputStream().use { input.copyTo(it) }
-        }
-    }
-}
-tasks.named("preBuild") { dependsOn(chatModel) }
