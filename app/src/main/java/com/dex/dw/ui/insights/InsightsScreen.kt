@@ -271,8 +271,8 @@ fun InsightsScreen(viewModel: InsightsViewModel, onBack: () -> Unit) {
                         val smile = Path().apply {
                             moveTo(8f * sx, 40f * sx); quadraticTo(45f * sx, 74f * sx, 82f * sx, 40f * sx)
                         }
-                        drawPath(eyes, Color(0xFF111111), style = stroke)
-                        drawPath(smile, Color(0xFF111111), style = stroke)
+                        drawPath(eyes, Bento.Ink, style = stroke)
+                        drawPath(smile, Bento.Ink, style = stroke)
                     }
                 }
             }
@@ -299,7 +299,7 @@ fun InsightsScreen(viewModel: InsightsViewModel, onBack: () -> Unit) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(28.dp))
-                        .background(Color.White)
+                        .background(Bento.Card)
                         .padding(16.dp)
                 ) {
                     Text(

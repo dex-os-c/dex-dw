@@ -208,7 +208,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(30.dp))
-                    .background(Color.White)
+                    .background(Bento.Card)
                     .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 18.dp)
             ) {
                 Row(
@@ -256,7 +256,7 @@ fun HomeScreen(
                         Row(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (selected) Color.White else Bento.Gray)
+                                .background(if (selected) Bento.Card else Bento.Gray)
                                 .border(2.dp, if (selected) Bento.Ink else Color.Transparent, CircleShape)
                                 .clickable {
                                     mood = i
@@ -312,7 +312,7 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        MoodFace(kind = MoodKind.SHOCK, background = Color.White, modifier = Modifier.size(18.dp))
+                        MoodFace(kind = MoodKind.SHOCK, background = Bento.Card, modifier = Modifier.size(18.dp))
                         Text("Doomscroll", style = bt(13f, FontWeight.Bold))
                     }
                     MiniBars(
@@ -441,7 +441,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(28.dp))
-                    .background(Color.White)
+                    .background(Bento.Card)
                     .padding(16.dp)
             ) {
                 Text(

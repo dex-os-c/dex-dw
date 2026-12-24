@@ -7,6 +7,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.view.Gravity
@@ -58,7 +59,9 @@ class DexMonitorService : AccessibilityService() {
     private var lastLaunchedBlockAt: Long = 0L
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (event == null) return
+        blockShortVideos(event.packageName?.toString())
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
 
         val app = application as? DexApplication ?: return
@@ -127,6 +130,25 @@ class DexMonitorService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
+    }
+
+    private var lastShortsCheck = 0L
+
+    /** Leaves YouTube Shorts or Instagram Reels, but keeps the rest of the app usable. */
+    private fun blockShortVideos(pkg: String?) {
+        val feed = when (pkg) {
+            "com.google.android.youtube" -> "$pkg:id/reel_recycler"
+            "com.instagram.android" -> "$pkg:id/clips_viewer_view_pager"
+            else -> return
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastShortsCheck < 800) return
+        lastShortsCheck = now
+        if (!getSharedPreferences("dex_assistant", MODE_PRIVATE).getBoolean("block_shorts", false)) return
+        if (rootInActiveWindow?.findAccessibilityNodeInfosByViewId(feed)?.any { it.isVisibleToUser } == true) {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            Toast.makeText(this, "Dex: no doomscrolling, boss.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun global(key: String): Boolean = if (key == "enter") enter() else performGlobalAction(

@@ -68,26 +68,27 @@ import androidx.compose.ui.unit.sp
 
 /** Pastel bento tokens, taken 1:1 from the Dex DW reference HTML. */
 object Bento {
-    val Ink = Color(0xFF111113)
+    val Card = Color(0xFF0D1828)
+    val Ink = Color(0xFFE6F7FF)
     val Muted = Color(0xFF7C7C88)
-    val Gray = Color(0xFFF2F2F5)
+    val Gray = Color(0xFF06090F)
     val Black = Color(0xFF0E0E10)
     val NavDark = Color(0xFF1A1A1F)
     val NavIdle = Color(0xFF8C8C98)
-    val Hairline = Color(0xFFE2E2E8)
-    val Peach = Color(0xFFFFB591)
+    val Hairline = Color(0xFF32323F)
+    val Peach = Color(0xFF5D2C14)
     val Peach2 = Color(0xFFE27F4F)
-    val Lavender = Color(0xFFD8C4FF)
-    val Lavender2 = Color(0xFF9B7BE0)
-    val Mint = Color(0xFFB8F28E)
+    val Lavender = Color(0xFF2C145D)
+    val Lavender2 = Color(0xFF2B155B)
+    val Mint = Color(0xFF325D14)
     val Mint2 = Color(0xFF5DB637)
-    val Sky = Color(0xFFA8CCFF)
+    val Sky = Color(0xFF14325D)
     val Sky2 = Color(0xFF4F8BE0)
-    val Yellow = Color(0xFFFFE27A)
-    val Pink = Color(0xFFFFB8D2)
-    val Orange = Color(0xFFFFAE86)
-    val DexSheet = Color(0xFFE3D7FF)
-    val Napping = Color(0xFFCFC3EE)
+    val Yellow = Color(0xFF5D4D14)
+    val Pink = Color(0xFF5D142E)
+    val Orange = Color(0xFF5D2C14)
+    val DexSheet = Color(0xFF06090F)
+    val Napping = Color(0xFF2A1957)
 
     /** Tile colours cycled through the App Guard grid. */
     val TileCycle = listOf(Peach, Lavender, Mint, Sky, Pink, Yellow)
@@ -352,7 +353,7 @@ enum class MoodKind { HAPPY, CALM, SLEEPY, BORED, ANGRY, SHOCK }
 fun MoodFace(kind: MoodKind, background: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val s = size.minDimension / 40f
-        val ink = Color(0xFF111111)
+        val ink = Color(0xFFE6F7FF)
         val sw = 2.4f * s
         val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
 

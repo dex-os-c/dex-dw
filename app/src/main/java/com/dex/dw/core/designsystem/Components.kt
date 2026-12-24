@@ -249,7 +249,7 @@ fun DexPill(
     Surface(
         modifier = modifier,
         shape = CircleShape,
-        color = Color.White.copy(alpha = 0.45f)
+        color = Bento.Card.copy(alpha = 0.45f)
     ) {
         Row(
             modifier = Modifier.padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),

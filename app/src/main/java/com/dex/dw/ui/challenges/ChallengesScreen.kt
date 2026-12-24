@@ -411,7 +411,7 @@ private fun WhiteCard(content: @Composable ColumnScope.() -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
-            .background(Color.White)
+            .background(Bento.Card)
             .padding(horizontal = 16.dp, vertical = 6.dp),
         content = content
     )

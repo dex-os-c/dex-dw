@@ -60,6 +60,12 @@ class Assistant(private val context: Context) {
             val harmless = steps?.all { it is Step.Torch || it is Step.Volume || (it is Step.Timer && it.label.isEmpty()) } == true
             if (!harmless) return "Unlock your phone first, boss."
         }
+        Regex("(block|allow|unblock) (?:shorts|reels|doom ?scrolling)").matchEntire(text.trim().lowercase())?.let {
+            val on = it.groupValues[1] == "block"
+            context.getSharedPreferences("dex_assistant", Context.MODE_PRIVATE)
+                .edit().putBoolean("block_shorts", on).apply()
+            return if (on) "Shorts and Reels are blocked, boss." else "Shorts and Reels are allowed."
+        }
         memoryCommand(text.trim().lowercase())?.let { return it }
         Notebook(context).handle(text)?.let { return it }
         if (text.trim().lowercase() in listOf("resume", "continue")) {

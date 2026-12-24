@@ -299,7 +299,7 @@ fun FocusScreen(viewModel: FocusViewModel) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 5.dp))
-                            .background(Color.White)
+                            .background(Bento.Card)
                             .padding(horizontal = 13.dp, vertical = 10.dp)
                     ) {
                         Text(dexLine, style = bt(13f, FontWeight.SemiBold))
@@ -347,7 +347,7 @@ fun FocusScreen(viewModel: FocusViewModel) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(28.dp))
-                    .background(Color.White)
+                    .background(Bento.Card)
                     .padding(16.dp)
             ) {
                 Text("Recent sessions", style = bt(13f, FontWeight.Bold), modifier = Modifier.padding(bottom = 4.dp))

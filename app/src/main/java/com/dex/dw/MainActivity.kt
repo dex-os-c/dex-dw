@@ -168,7 +168,7 @@ fun DexAppScaffold(factory: DexViewModelFactory) {
         targetValue = when {
             isSettings -> MaterialTheme.colorScheme.background
             darkShell -> Bento.Black
-            else -> Color.White
+            else -> Bento.Card
         },
         animationSpec = tween(350),
         label = "shellColor"
@@ -178,7 +178,7 @@ fun DexAppScaffold(factory: DexViewModelFactory) {
     SideEffect {
         val window = (view.context as? Activity)?.window
         if (window != null) {
-            val lightBars = if (dexOpen) false else if (isSettings) shellColor.luminanceIsHigh() else !darkShell
+            val lightBars = false && if (isSettings) shellColor.luminanceIsHigh() else !darkShell
             WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = lightBars
         }
     }
@@ -323,7 +323,7 @@ fun DexAppScaffold(factory: DexViewModelFactory) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color.White)
+                        .background(Bento.Card)
                         .border(2.dp, Bento.Ink, RoundedCornerShape(20.dp))
                         .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
@@ -358,7 +358,7 @@ private fun FocusChip(text: String, onClick: () -> Unit) {
             .bentoClickable(onClick, 0.95f)
             .clip(CircleShape)
             .background(Bento.Ink)
-            .border(2.dp, Color.White, CircleShape)
+            .border(2.dp, Bento.Card, CircleShape)
             .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -370,7 +370,7 @@ private fun FocusChip(text: String, onClick: () -> Unit) {
                 .clip(CircleShape)
                 .background(Bento.Mint)
         )
-        Text(text, style = bt(13f, FontWeight.Bold, color = Color.White))
+        Text(text, style = bt(13f, FontWeight.Bold, color = Bento.Card))
     }
 }
 
@@ -422,7 +422,7 @@ private fun NavSlot(
     val selected = currentRoute == dest.route ||
         (dest == DexDestination.HOME && currentRoute == DexDestination.CHALLENGES.route)
     val circle by animateColorAsState(
-        targetValue = if (selected) Color.White else Color.Transparent,
+        targetValue = if (selected) Bento.Card else Color.Transparent,
         animationSpec = tween(250),
         label = "navCircle"
     )

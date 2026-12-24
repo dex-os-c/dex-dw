@@ -411,7 +411,7 @@ private fun AppGuardTile(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White),
+                    .background(Bento.Card),
                 contentAlignment = Alignment.Center
             ) {
                 if (row.icon != null) {
