@@ -14,9 +14,11 @@ jobs:
           test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug"
           set -o pipefail
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleDebug 2>&1 | tee build.log || {
+          ./gradlew testDebugUnitTest assembleDebug assembleRelease 2>&1 | tee build.log || {
             grep -E "^e:|FAILED|error:|went wrong|Exception:" -A2 build.log | head -40 | awk '{printf "%s%%0A",$0}' | sed 's/^/::error::/'
             exit 1
           }
       - uses: actions/upload-artifact@v4
         with: { name: dex-dw-debug, path: app/build/outputs/apk/debug/*.apk }
+      - uses: actions/upload-artifact@v4
+        with: { name: dex-dw-release, path: app/build/outputs/apk/release/*.apk }

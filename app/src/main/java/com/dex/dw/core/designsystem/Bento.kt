@@ -76,19 +76,19 @@ object Bento {
     val NavDark = Color(0xFF1A1A1F)
     val NavIdle = Color(0xFF8C8C98)
     val Hairline = Color(0xFF32323F)
-    val Peach = Color(0xFF5D2C14)
-    val Peach2 = Color(0xFFE27F4F)
-    val Lavender = Color(0xFF2C145D)
-    val Lavender2 = Color(0xFF2B155B)
-    val Mint = Color(0xFF325D14)
-    val Mint2 = Color(0xFF5DB637)
-    val Sky = Color(0xFF14325D)
-    val Sky2 = Color(0xFF4F8BE0)
-    val Yellow = Color(0xFF5D4D14)
-    val Pink = Color(0xFF5D142E)
-    val Orange = Color(0xFF5D2C14)
+    val Peach = Color(0xFF111C2E)
+    val Peach2 = Color(0xFF3AAFC4)
+    val Lavender = Color(0xFF121A30)
+    val Lavender2 = Color(0xFF6C8FD6)
+    val Mint = Color(0xFF0F2229)
+    val Mint2 = Color(0xFF2FBFA5)
+    val Sky = Color(0xFF0F1D33)
+    val Sky2 = Color(0xFF3D9BE0)
+    val Yellow = Color(0xFF131D29)
+    val Pink = Color(0xFF161A2C)
+    val Orange = Color(0xFF111C2E)
     val DexSheet = Color(0xFF06090F)
-    val Napping = Color(0xFF2A1957)
+    val Napping = Color(0xFF101A2B)
 
     /** Tile colours cycled through the App Guard grid. */
     val TileCycle = listOf(Peach, Lavender, Mint, Sky, Pink, Yellow)
@@ -155,8 +155,8 @@ fun BentoPill(
     small: Boolean = false,
     enabled: Boolean = true
 ) {
-    val bg = if (outlined) Color.White else Bento.Ink
-    val fg = if (outlined) Bento.Ink else Color.White
+    val bg = if (outlined) Bento.Card else Bento.Ink
+    val fg = if (outlined) Bento.Ink else Bento.Card
     var m = modifier
         .alpha(if (enabled) 1f else 0.4f)
         .bentoClickable(onClick = { if (enabled) onClick() }, pressedScale = 0.95f)
@@ -202,7 +202,7 @@ fun BentoSwitch(
                 .offset(x = knobX, y = 3.dp)
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(Color.White)
+                .background(Bento.Card)
         )
     }
 }
@@ -212,12 +212,12 @@ fun BentoTag(text: String, dark: Boolean = false, modifier: Modifier = Modifier)
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .background(if (dark) Bento.Ink else Color.White.copy(alpha = 0.6f))
+            .background(if (dark) Bento.Ink else Bento.Card.copy(alpha = 0.6f))
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Text(
             text = text,
-            style = bt(11f, FontWeight.Bold, color = if (dark) Color.White else Bento.Ink)
+            style = bt(11f, FontWeight.Bold, color = if (dark) Bento.Card else Bento.Ink)
         )
     }
 }
@@ -234,7 +234,7 @@ fun BentoRoundButton(
         .size(42.dp)
         .bentoClickable(onClick, 0.9f)
         .clip(CircleShape)
-        .background(Color.White)
+        .background(Bento.Card)
     if (bordered) m = m.border(1.5.dp, Bento.Hairline, CircleShape)
     Box(modifier = m, contentAlignment = Alignment.Center) {
         Icon(
@@ -487,6 +487,6 @@ fun BentoChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Mo
             .padding(horizontal = 16.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text = text, style = bt(13f, FontWeight.Bold, color = if (selected) Color.White else Bento.Ink))
+        Text(text = text, style = bt(13f, FontWeight.Bold, color = if (selected) Bento.Card else Bento.Ink))
     }
 }

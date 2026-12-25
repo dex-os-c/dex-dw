@@ -136,16 +136,24 @@ class DexMonitorService : AccessibilityService() {
 
     /** Leaves YouTube Shorts or Instagram Reels, but keeps the rest of the app usable. */
     private fun blockShortVideos(pkg: String?) {
-        val feed = when (pkg) {
-            "com.google.android.youtube" -> "$pkg:id/reel_recycler"
-            "com.instagram.android" -> "$pkg:id/clips_viewer_view_pager"
+        val feeds = when (pkg) {
+            "com.google.android.youtube" -> listOf("reel_recycler", "reel_watch_player", "reel_player_page_container")
+            "com.instagram.android" -> listOf("clips_viewer_view_pager")
             else -> return
         }
         val now = System.currentTimeMillis()
         if (now - lastShortsCheck < 800) return
         lastShortsCheck = now
         if (!getSharedPreferences("dex_assistant", MODE_PRIVATE).getBoolean("block_shorts", false)) return
-        if (rootInActiveWindow?.findAccessibilityNodeInfosByViewId(feed)?.any { it.isVisibleToUser } == true) {
+        val root = rootInActiveWindow ?: return
+        val screen = resources.displayMetrics.heightPixels
+        // Only a full player counts, not the small Shorts shelf on the home page.
+        val fullScreen = feeds.any { id ->
+            root.findAccessibilityNodeInfosByViewId("$pkg:id/$id").any {
+                it.isVisibleToUser && Rect().also(it::getBoundsInScreen).height() >= screen * 0.6
+            }
+        }
+        if (fullScreen) {
             performGlobalAction(GLOBAL_ACTION_BACK)
             Toast.makeText(this, "Dex: no doomscrolling, boss.", Toast.LENGTH_SHORT).show()
         }

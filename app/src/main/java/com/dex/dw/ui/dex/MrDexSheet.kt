@@ -152,7 +152,7 @@ private fun fmtMin(m: Long): String {
 }
 
 private val QuickReplies = listOf(
-    "How is my day going?" to Color.White,
+    "How is my day going?" to Cyber.Panel,
     "Lock YouTube" to Bento.Mint,
     "Start a focus session" to Bento.Peach,
     "Tell me a joke" to Bento.Sky,
@@ -458,8 +458,8 @@ private fun Stage(mood: DexMood, onClick: () -> Unit) {
             ),
         contentAlignment = Alignment.Center
     ) {
-        HudRings(disc)
-        Box(Modifier.size(196.dp).clip(CircleShape).background(disc.copy(alpha = 0.16f)).border(2.dp, disc, CircleShape))
+        HudRings(Cyber.Neon)
+        Box(Modifier.size(196.dp).clip(CircleShape).background(disc.copy(alpha = 0.16f)).border(1.dp, Cyber.Neon.copy(alpha = 0.5f), CircleShape))
         val rippling = mood == DexMood.LISTEN || mood == DexMood.SPEAK
         if (rippling) {
             val period = if (mood == DexMood.LISTEN) 2200 else 3200

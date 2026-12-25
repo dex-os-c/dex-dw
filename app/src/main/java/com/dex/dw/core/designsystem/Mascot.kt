@@ -1,5 +1,11 @@
 package com.dex.dw.core.designsystem
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.Canvas
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -66,36 +72,28 @@ fun DexMascot(
     floating: Boolean = false,
     contentDescription: String? = "Mr. Dex"
 ) {
-    val bob = if (floating) {
-        val t = rememberInfiniteTransition(label = "dexFloat")
-        val y by t.animateFloat(
-            initialValue = 0f,
-            targetValue = -6f,
-            animationSpec = infiniteRepeatable(tween(2250, easing = LinearEasing), RepeatMode.Reverse),
-            label = "dexFloatY"
+    // Animates only where the screen asked for motion, to save battery elsewhere.
+    val turn = if (floating) {
+        rememberInfiniteTransition(label = "core").animateFloat(
+            0f, 360f, infiniteRepeatable(tween(6000, easing = LinearEasing)), label = "spin"
         )
-        val r by t.animateFloat(
-            initialValue = 0f,
-            targetValue = 1.5f,
-            animationSpec = infiniteRepeatable(tween(2250, easing = LinearEasing), RepeatMode.Reverse),
-            label = "dexFloatR"
-        )
-        y to r
-    } else 0f to 0f
-    Image(
-        painter = painterResource(pose.res),
-        contentDescription = contentDescription,
-        contentScale = ContentScale.Fit,
-        modifier = modifier
-            .size(size)
-            .graphicsLayer {
-                translationY = bob.first.dp.toPx()
-                rotationZ = bob.second
-            }
-    )
+    } else null
+    val neon = Color(0xFF22E1FF)
+    Canvas(modifier.size(size).semantics { if (contentDescription != null) this.contentDescription = contentDescription }) {
+        val r = this.size.minDimension / 2f
+        val angle = turn?.value ?: 0f
+        drawCircle(Color(0xFF07101C), r)
+        drawCircle(neon.copy(alpha = 0.35f), r * 0.92f, style = Stroke(r * 0.02f))
+        for (k in 0..2) {
+            val inset = r * 0.25f
+            drawArc(neon, angle + k * 120f, 70f, false, Offset(center.x - r + inset, center.y - r + inset),
+                Size(2 * (r - inset), 2 * (r - inset)), style = Stroke(r * 0.07f))
+        }
+        drawCircle(neon.copy(alpha = 0.18f), r * 0.48f)
+        drawCircle(neon, r * 0.22f)
+    }
 }
 
-/** Round avatar showing Dex's face, used in headers. */
 @Composable
 fun DexAvatar(
     modifier: Modifier = Modifier,

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
 import org.vosk.Recognizer
 import kotlin.concurrent.thread
 import kotlin.math.abs
@@ -13,10 +14,11 @@ import kotlin.math.abs
 class WakeMic(
     private val recognizer: Recognizer,
     private val onResult: (String) -> Unit,
-    private val onError: () -> Unit
+    private val onError: () -> Unit,
+    private val mediaPlaying: () -> Boolean
 ) {
     private val record = AudioRecord(
-        MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
+        MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000,
         AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, 32000
     )
     @Volatile private var running = true
@@ -27,6 +29,8 @@ class WakeMic(
             record.release()
             error("microphone unavailable")
         }
+        // Removes the phone's own speaker sound from the mic, where the hardware can.
+        if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(record.audioSessionId)?.enabled = true
         record.startRecording()
         worker = thread { loop() }
     }
@@ -45,7 +49,9 @@ class WakeMic(
             }
             var sum = 0L
             for (i in 0 until n) sum += abs(frame[i].toInt())
-            if (gate.open(sum.toFloat() / n)) {
+            val loud = gate.open(sum.toFloat() / n)
+            // Music raises the noise floor above a voice, so listen to everything while it plays.
+            if (loud || mediaPlaying()) {
                 if (!feeding) before.forEach { feed(it, it.size) }
                 before.clear()
                 feeding = true
@@ -61,6 +67,14 @@ class WakeMic(
 
     private fun feed(audio: ShortArray, size: Int) {
         if (recognizer.acceptWaveForm(audio, size)) onResult(recognizer.result)
+        else if (mediaPlaying()) {
+            // With music there may be no pause, so act on the partial result.
+            val heard = recognizer.partialResult
+            if ("hey de" in heard || "stop" in heard) {
+                onResult(heard.replace("\"partial\"", "\"text\""))
+                recognizer.reset()
+            }
+        }
     }
 
     fun stop() {

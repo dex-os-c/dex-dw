@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.BatteryManager
@@ -55,6 +56,10 @@ class WakeWordService : Service() {
     private var recognizer: Recognizer? = null
     private var tts: TextToSpeech? = null
     private var session = 0
+    private val audio by lazy { getSystemService(AudioManager::class.java) }
+    private val focus by lazy {
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).build()
+    }
     private val beep by lazy { ToneGenerator(AudioManager.STREAM_MUSIC, 80) }
     private var loading = false
 
@@ -92,6 +97,7 @@ class WakeWordService : Service() {
 
     private fun listenForWake() {
         waiting = true
+        audio.abandonAudioFocusRequest(focus)
         if (lowBattery) {
             stopListening()
             show("Paused: battery below 20%")
@@ -103,7 +109,8 @@ class WakeWordService : Service() {
                 Assistant.stop()
                 tts?.stop()
                 false
-            } else if (heard.startsWith("hey de")) {
+            } else if ("hey de" in heard) {
+                audio.requestAudioFocus(focus) // pauses the video or song while you speak
                 stopListening()
                 // A short beep is much quicker than speaking before listening.
                 beep.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
@@ -155,7 +162,7 @@ class WakeWordService : Service() {
                     val text = JSONObject(hypothesis).optString("text")
                     if (onHeard(text) && mine == session) stopListening()
                 }
-            }, { handler.post { if (mine == session) stopSelf() } })
+            }, { handler.post { if (mine == session) stopSelf() } }, { audio.isMusicActive })
         }.onFailure { stopSelf() }
     }
 
@@ -217,6 +224,7 @@ class WakeWordService : Service() {
         VoiceInput.close()
         stopListening()
         model?.close()
+        audio.abandonAudioFocusRequest(focus)
         tts?.shutdown()
         beep.release()
         super.onDestroy()
